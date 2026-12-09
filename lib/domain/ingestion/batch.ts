@@ -19,7 +19,7 @@ const batchSchema = z.object({
     file_name: z.string(),
     error_message: z.string().nullable(),
     preview_url: z.string().url().nullable()
-  })),
+  })).default([]),
   created_at: z.string()
 });
 
@@ -310,6 +310,19 @@ export async function removeFailedPhotoBatchItem(batchId: string, itemId: string
   }
 }
 
+/** Job rows from the list query have no failed_items column. */
+export function photoBatchesFromJobRows(rows: unknown[]): PhotoBatch[] {
+  return z.array(batchSchema).parse(
+    rows.map((row) => {
+      const record = (row ?? {}) as Record<string, unknown>;
+      return {
+        ...record,
+        failed_items: Array.isArray(record.failed_items) ? record.failed_items : []
+      };
+    })
+  );
+}
+
 /** For a "finish your batch" resume prompt on the wardrobe page. */
 export async function listUnfinishedPhotoBatches(): Promise<PhotoBatch[]> {
   const user = await getRequiredUser();
@@ -328,7 +341,10 @@ export async function listUnfinishedPhotoBatches(): Promise<PhotoBatch[]> {
     return [];
   }
 
-  const batches = z.array(batchSchema).parse(data);
+  // The list query does not load per-photo failures. Those live on the batch
+  // page. Parsing the job rows as if failed_items were selected crashes the
+  // wardrobe for anyone who already has a batch.
+  const batches = photoBatchesFromJobRows(data as unknown[]);
 
   // "Unfinished" beyond the job's own status: succeeded batches whose drafts
   // still have a pending one somewhere are still mid-review.
