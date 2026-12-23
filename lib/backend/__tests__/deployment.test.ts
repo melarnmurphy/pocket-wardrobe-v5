@@ -14,6 +14,10 @@ describe("the Vercel deployment", () => {
     ]);
   });
 
+  it("runs beside the database, which is in Singapore", () => {
+    expect(config.regions).toEqual(["sin1"]);
+  });
+
   it("points at a Python entry file that exists", () => {
     const { root, entrypoint } = config.services.backend;
     expect(existsSync(join(process.cwd(), root, `${entrypoint.split(":")[0]}.py`))).toBe(true);
