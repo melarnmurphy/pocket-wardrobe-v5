@@ -88,8 +88,13 @@ schema.sql
 To sync new migrations into the linked Supabase app database:
 
 ```sh
-supabase db push
+supabase db push --remote=orwlawhvhulilmjkxbxu --dry-run
+supabase db push --remote=orwlawhvhulilmjkxbxu
 ```
+
+The first command only lists what is pending. `--remote` matters because recent versions of the
+CLI use a local database without it, which can belong to another project on the same machine.
+Merging to `main` did not apply the migrations of 23 December 2026, so they were pushed this way.
 
 For the open-source trends work, the migration to apply is:
 
@@ -329,7 +334,7 @@ Use this checklist after pulling these changes:
 1. Apply database migration:
 
 ```sh
-supabase db push
+supabase db push --remote=orwlawhvhulilmjkxbxu
 ```
 
 2. Add app env vars locally and in production:

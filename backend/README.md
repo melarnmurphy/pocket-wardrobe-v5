@@ -101,6 +101,8 @@ Vercel Services is in beta.
   `proxy.ts`, which means that neither can call the service.
 - **Both services share the project's variables.** Supabase and Upstash need nothing new. The
   project's service-role key is also present, although this service never reads it.
+- **Both services run in Singapore.** The database is there too, and `regions` in `vercel.json`
+  keeps them together. Every page makes several database calls, so distance adds up.
 - **`backend/main.py` is the entry file.** Vercel needs a ready-made `app`, whereas uvicorn uses
   the factory.
 
