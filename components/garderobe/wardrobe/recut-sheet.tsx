@@ -1,39 +1,44 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/garderobe/bottom-sheet";
-import type { WardrobeActionState } from "@/lib/domain/wardrobe/action-state";
+import { FieldError } from "@/components/garderobe/field";
+import { PillButton } from "@/components/garderobe/pill-button";
+import { PhotoField } from "@/components/wardrobe/file-field";
+import type { WardrobeAction } from "@/components/wardrobe/types";
+import { submitTo, toastResult, useWardrobeAction } from "@/components/wardrobe/use-wardrobe-action";
 
 type RecutSheetProps = {
   open: boolean;
   garmentId: string;
   onClose: () => void;
-  addImageAction: (state: WardrobeActionState, formData: FormData) => Promise<WardrobeActionState>;
+  addImageAction: WardrobeAction;
 };
 
-const idleState: WardrobeActionState = { status: "idle", message: null };
-
-/** 18d / w6c — "recut the photo": replace the hero image with a fresh upload. */
+/** Replaces the piece's photo with a clearer one. */
 export function RecutSheet({ open, garmentId, onClose, addImageAction }: RecutSheetProps) {
-  const [state, formAction] = useActionState(addImageAction, idleState);
   const router = useRouter();
-
-  useEffect(() => {
-    if (state.status !== "success") return;
+  const { dispatch, isPending, error } = useWardrobeAction(addImageAction, (result) => {
+    if (result.status !== "success") return;
+    toastResult(result, "The new photo is saved.");
     onClose();
     router.refresh();
-  }, [state.status, onClose, router]);
+  });
 
   return (
-    <BottomSheet open={open} onClose={onClose} title="recut the photo" description="upload a clearer shot to cut out again">
-      <form action={formAction} className="flex flex-col gap-3">
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title="replace the photo"
+      description="A flat, evenly lit photo gives the cleanest outline."
+    >
+      <form onSubmit={submitTo(dispatch)} className="flex flex-col gap-s14">
         <input type="hidden" name="garment_id" value={garmentId} />
-        <input type="file" name="image" accept="image/*" required />
-        <button type="submit" className="rounded-[100px] bg-[var(--oxblood)] px-4 py-[10px] text-[12.5px] text-[var(--cream)]">
-          recut
-        </button>
-        {state.status === "error" ? <p className="text-[11px] text-[var(--oxblood)]">{state.message}</p> : null}
+        <PhotoField label="new photo" hint="JPEG, PNG or WEBP. A large photo is made smaller for you." required />
+        {error ? <FieldError>{error}</FieldError> : null}
+        <PillButton type="submit" size="compact" pending={isPending} pendingLabel="uploading">
+          use this photo
+        </PillButton>
       </form>
     </BottomSheet>
   );

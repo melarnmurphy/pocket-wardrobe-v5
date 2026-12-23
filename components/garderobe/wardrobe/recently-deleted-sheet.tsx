@@ -1,84 +1,78 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/garderobe/bottom-sheet";
+import { FieldError } from "@/components/garderobe/field";
+import { HairlineListRow } from "@/components/garderobe/hairline-list-row";
 import { PillButton } from "@/components/garderobe/pill-button";
-import { showAppToast } from "@/lib/ui/app-toast";
-import {
-  wardrobeActionState,
-  type WardrobeActionState
-} from "@/lib/domain/wardrobe/action-state";
-import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
-
-type RestoreAction = (
-  state: WardrobeActionState,
-  formData: FormData
-) => Promise<WardrobeActionState>;
+import type { WardrobeAction } from "@/components/wardrobe/types";
+import { toastResult, useWardrobeAction } from "@/components/wardrobe/use-wardrobe-action";
+import type { GarmentSummary } from "@/lib/domain/wardrobe/service";
 
 type RecentlyDeletedSheetProps = {
   open: boolean;
-  items: GarmentListItem[];
+  items: GarmentSummary[];
   onClose: () => void;
-  restoreAction: RestoreAction;
+  restoreAction: WardrobeAction;
 };
 
-/** 18b / w6c — "recently deleted / restore". */
+/** Pieces deleted in the last 30 days, each with a way back. */
 export function RecentlyDeletedSheet({ open, items, onClose, restoreAction }: RecentlyDeletedSheetProps) {
   return (
-    <BottomSheet open={open} onClose={onClose} title="recently deleted">
-      {items.length === 0 ? (
-        <p className="py-4 text-[12.5px] text-[var(--stone)]">
-          nothing recently deleted
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {items.map((item) => (
-            <RecentlyDeletedRow key={item.id} item={item} restoreAction={restoreAction} />
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title="recently deleted"
+      description={items.length ? "Pieces stay here for 30 days with their wear history." : undefined}
+    >
+      {items.length ? (
+        <ul>
+          {items.map((item, index) => (
+            <li key={item.id}>
+              <DeletedPiece item={item} restoreAction={restoreAction} last={index === items.length - 1} />
+            </li>
           ))}
         </ul>
+      ) : (
+        <p className="pb-s14 text-body text-slate">Nothing recently deleted. A piece you delete waits here for 30 days.</p>
       )}
     </BottomSheet>
   );
 }
 
-function RecentlyDeletedRow({
+function DeletedPiece({
   item,
-  restoreAction
+  restoreAction,
+  last
 }: {
-  item: GarmentListItem;
-  restoreAction: RestoreAction;
+  item: GarmentSummary;
+  restoreAction: WardrobeAction;
+  last: boolean;
 }) {
   const router = useRouter();
-  const [state, formAction] = useActionState(restoreAction, wardrobeActionState);
-
-  useEffect(() => {
-    if (state.status === "success") {
-      showAppToast({
-        message: state.message || "Restored to the wardrobe.",
-        tone: "success"
-      });
-      router.refresh();
-    }
-  }, [state.status, state.message, router]);
+  const { run, isPending, error } = useWardrobeAction(restoreAction, (result) => {
+    if (result.status !== "success") return;
+    toastResult(result, "The piece is back in your wardrobe.");
+    router.refresh();
+  });
 
   return (
-    <li className="flex items-center justify-between border-b border-[rgba(30,26,23,.11)] py-2">
-      <span className="text-[14.5px] text-[var(--ink)]">{item.title || item.category}</span>
-      <form action={formAction}>
-        <input type="hidden" name="garment_id" value={item.id} />
+    <HairlineListRow
+      last={last}
+      title={item.title || item.category}
+      meta={error ? <FieldError>{error}</FieldError> : undefined}
+      trailing={
         <PillButton
-          type="submit"
+          type="button"
+          size="compact"
           variant="secondary"
           fullWidth={false}
-          className="h-8 px-3 text-[11px]"
+          pending={isPending}
+          onClick={() => run({ garment_id: item.id })}
         >
           restore
         </PillButton>
-      </form>
-      {state.status === "error" ? (
-        <p className="pt-1 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-      ) : null}
-    </li>
+      }
+    />
   );
 }

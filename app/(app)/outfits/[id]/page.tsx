@@ -1,19 +1,21 @@
-import Link from "next/link";
+import { pieceName } from "@/lib/domain/wardrobe/insights";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 import { getOutfitById } from "@/lib/domain/outfits/service";
 import { listWearEventsForOutfit } from "@/lib/domain/wear-events/service";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { AuthenticationError } from "@/lib/auth";
 import { AuthRequiredCard } from "@/components/auth-required-card";
-import { LookCanvas } from "@/components/garderobe";
+import { BackLink, CutoutTile, HairlineListRow, LookCanvas, Tag } from "@/components/garderobe";
+import { DetailPage, PageSection } from "@/components/garderobe/templates";
+import { MARKET_TIME_ZONE } from "@/lib/domain/market-time";
+import { formatDressCode } from "@/lib/domain/outfits/planner-occasion";
 import { saveOutfitPlacementsAction } from "@/app/outfits/actions";
-import { firedRuleSchema, outfitInsightSchema } from "@/lib/domain/outfits";
-import { z } from "zod";
+import { readOutfitExplanation } from "@/lib/domain/outfits/explanation";
+import { signGarmentImagePaths } from "@/lib/domain/wardrobe/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 
-/** 11b / w3g — what you wore, and when. Includes the 6d/w1b look canvas. */
+/** One look: what was worn and when, with the pieces on a canvas. */
 export default async function LookDetailPage({ params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -42,8 +44,7 @@ export default async function LookDetailPage({ params }: { params: Promise<{ id:
       scale: item.placement_scale ?? 1,
       rotation: item.placement_rotation ?? 0
     }));
-    const firedRules = z.array(firedRuleSchema).safeParse(outfit.explanation_json?.fired_rules).data ?? [];
-    const insights = z.array(outfitInsightSchema).safeParse(outfit.explanation_json?.insights).data ?? [];
+    const { firedRules, insights } = readOutfitExplanation(outfit.explanation_json);
     const provenance = outfit.explanation_json?.provenance as Record<string, unknown> | null | undefined;
     const sourcePath =
       provenance && typeof provenance === "object" && !Array.isArray(provenance) &&
@@ -53,125 +54,135 @@ export default async function LookDetailPage({ params }: { params: Promise<{ id:
     let sourceImageUrl: string | null = null;
     if (sourcePath) {
       const supabase = await createClient();
-      const { data } = await supabase.storage.from("garment-originals").createSignedUrl(sourcePath, 3600);
-      sourceImageUrl = data?.signedUrl ?? null;
+      const signed = await signGarmentImagePaths(supabase, outfit.user_id, [sourcePath]);
+      sourceImageUrl = signed.get(sourcePath) ?? null;
     }
     const garmentLabels = new Map(
-      outfit.items.map((item) => [item.garment_id, item.garment.title || item.garment.category])
+      outfit.items.map((item) => [item.garment_id, pieceName(item.garment)])
     );
 
     async function save(
       placements: { garment_id: string; x: number; y: number; z: number; scale: number; rotation: number }[]
     ) {
       "use server";
-      await saveOutfitPlacementsAction(id, placements);
+      return saveOutfitPlacementsAction(id, placements);
     }
 
-    return (
-      <div className="mx-auto max-w-[560px] px-5 py-6 pb-16">
-        <Link
-          href="/outfits"
-          className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]"
-        >
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          looks
-        </Link>
+    const name = outfit.title || "a look";
+    const wornSummary = wearDates.length
+      ? `worn ${wearDates.length === 1 ? "once" : `${wearDates.length} times`}`
+      : "not worn yet";
 
-        <h1 className="pt-4 text-[30px] font-light leading-[1.05] text-[var(--ink)]">
-          {outfit.title || "a look"}
-        </h1>
-        <p className="pt-2 text-[12.5px] text-[var(--slate)]">
-          {[outfit.occasion, outfit.dress_code].filter(Boolean).join(" · ") || "no occasion noted"}
-        </p>
+    return (
+      <DetailPage
+        back={<BackLink href="/outfits" label="looks" />}
+        media={
+          sourceImageUrl ? (
+            <figure>
+              <Image
+                src={sourceImageUrl}
+                alt={`the photo ${name} came from`}
+                width={1200}
+                height={900}
+                unoptimized
+                priority
+                className="max-h-[620px] w-full rounded-tile bg-paper object-contain"
+              />
+              <figcaption className="pt-s8 text-meta text-ink-meta">
+                the photo you added, with {outfit.items.length} {outfit.items.length === 1 ? "piece" : "pieces"} found in it
+              </figcaption>
+            </figure>
+          ) : (
+            <LookCanvas pieces={pieces} onSave={save} />
+          )
+        }
+        summary={
+          <>
+            <div>
+              <h1 className="text-title text-balance text-ink">{name}</h1>
+              <p className="pt-s8 text-body text-slate">
+                {[outfit.occasion, outfit.dress_code ? formatDressCode(outfit.dress_code) : null, wornSummary]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+            <div className="border-t border-line-section">
+              {outfit.items.map((item, index) => (
+                <HairlineListRow
+                  key={item.id}
+                  href={`/wardrobe/${item.garment_id}`}
+                  leading={
+                    <CutoutTile src={previewByGarmentId.get(item.garment_id) ?? null} alt="" sizes="52px" />
+                  }
+                  title={pieceName(item.garment)}
+                  meta={item.role}
+                  last={index === outfit.items.length - 1}
+                />
+              ))}
+            </div>
+          </>
+        }
+      >
+        {firedRules.length || insights.length ? (
+          <PageSection title="why it works">
+            <ul className="max-w-reading">
+              {firedRules.slice(0, 6).map((rule, index) => (
+                <li key={`${rule.description}-${index}`} className="border-b border-line py-s14 first:pt-0 last:border-b-0">
+                  <p className="text-item text-ink">{rule.description}</p>
+                  <p className="pt-s4 text-meta text-ink-meta">
+                    {rule.garment_ids.map((garmentId) => garmentLabels.get(garmentId) || "piece").join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            {insights.length ? (
+              <dl className="grid max-w-reading gap-s20 pt-s20 md:grid-cols-2">
+                {insights.map((insight) => (
+                  <div key={insight.key}>
+                    <dt className="text-item text-ink">{insight.title}</dt>
+                    <dd className="pt-s4 text-body text-slate">{insight.body}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </PageSection>
+        ) : null}
+
+        {wearDates.length ? (
+          <PageSection title="when you wore it">
+            <ul className="flex flex-wrap gap-s8">
+              {wearDates.slice(0, 12).map((date) => (
+                <li key={date}>
+                  <Tag>
+                    {new Date(date).toLocaleDateString("en-AU", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      timeZone: MARKET_TIME_ZONE
+                    })}
+                  </Tag>
+                </li>
+              ))}
+            </ul>
+          </PageSection>
+        ) : null}
 
         {sourceImageUrl ? (
-          <figure className="mt-6 overflow-hidden border-t border-b border-[var(--line)] bg-[var(--surface)]">
-            <Image
-              src={sourceImageUrl}
-              alt="Original uploaded outfit"
-              width={1200}
-              height={900}
-              unoptimized
-              className="max-h-[620px] w-full object-cover"
-            />
-            <figcaption className="flex items-center justify-between px-4 py-3 text-[10px] uppercase tracking-[.16em] text-[var(--stone)]">
-              <span>original look</span>
-              <span>{outfit.items.length} pieces mapped</span>
-            </figcaption>
-          </figure>
+          <PageSection title="arrange the pieces">
+            <div className="max-w-xl">
+              <LookCanvas pieces={pieces} onSave={save} />
+            </div>
+          </PageSection>
         ) : null}
-
-        {firedRules.length || insights.length ? (
-          <section className="mt-6 border-t border-[rgba(30,26,23,.14)] pt-6">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-                why it works
-              </p>
-              <span className="rounded-full bg-[rgba(30,26,23,.07)] px-2.5 py-1 text-[10px] text-[var(--slate)]">
-                {firedRules.length} pairings
-              </span>
-            </div>
-            <div className="grid gap-2">
-              {firedRules.slice(0, 6).map((rule, index) => (
-                <div key={`${rule.description}-${index}`} className="border-t border-[rgba(30,26,23,.1)] px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {rule.garment_ids.map((garmentId) => (
-                      <span key={garmentId} className="border-b border-[rgba(109,42,36,.24)] px-2 py-1 text-[10px] text-[var(--oxblood)]">
-                        {garmentLabels.get(garmentId) || "piece"}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-[12px] leading-5 text-[var(--slate)]">{rule.description}</p>
-                </div>
-              ))}
-            </div>
-            {insights.length ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {insights.map((insight) => (
-                  <span key={insight.key} className="rounded-full border border-[rgba(30,26,23,.12)] px-2.5 py-1 text-[10px] text-[var(--slate)]">
-                    {insight.title}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </section>
-        ) : null}
-
-        <section className="mt-6 border-t border-[rgba(30,26,23,.14)] pt-6">
-          <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-            worn {wearDates.length}×
-          </p>
-          {wearDates.length ? (
-            <div className="flex flex-wrap gap-[7px]">
-              {wearDates.slice(0, 12).map((date) => (
-                <span
-                  key={date}
-                  className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]"
-                >
-                  {new Date(date).toLocaleDateString("en-AU")}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[12.5px] text-[var(--stone)]">not logged as worn yet</p>
-          )}
-        </section>
-
-        <section className="mt-6 border-t border-[rgba(30,26,23,.14)] pt-6">
-          <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-            arrange the pieces
-          </p>
-          <LookCanvas pieces={pieces} onSave={save} />
-        </section>
-      </div>
+      </DetailPage>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
         <AuthRequiredCard
           next="/outfits"
-          title="Sign in with Supabase to view this look."
-          description="This page reads user-owned tables protected by RLS, so it requires an authenticated Supabase session."
+          title="sign in to see this look"
+          description="Your looks are private to you. Sign in and you will come straight back here."
         />
       );
     }

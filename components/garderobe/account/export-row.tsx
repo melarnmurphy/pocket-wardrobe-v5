@@ -1,5 +1,6 @@
 "use client";
 
+import { SheetAction } from "@/components/garderobe/bottom-sheet";
 import { showAppToast } from "@/lib/ui/app-toast";
 
 type DataExportRequest = {
@@ -38,18 +39,5 @@ export function ExportRow({ requestAction, checkAction }: ExportRowProps) {
     }
   }
 
-  return (
-    <div className="mt-8 border-t border-[rgba(30,26,23,.14)] pt-6">
-      <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-        your data
-      </p>
-      <button
-        type="button"
-        onClick={() => void handleRequest()}
-        className="text-[14.5px] text-[var(--ink)] underline underline-offset-2"
-      >
-        export your data
-      </button>
-    </div>
-  );
+  return <SheetAction onClick={() => void handleRequest()}>export your data</SheetAction>;
 }

@@ -1,73 +1,76 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
-import { getGarmentById } from "@/lib/domain/wardrobe/service";
+import type { Metadata } from "next";
+import { z } from "zod";
+import { PageHeader } from "@/components/garderobe";
+import { PageFrame } from "@/components/garderobe/templates";
+import { toSafetyRecord } from "@/components/garderobe/local-threads/person";
+import { SuburbPicker } from "@/components/garderobe/local-threads/suburb-picker";
+import { BackendError } from "@/lib/backend/errors";
 import { getOrCreateProfile } from "@/lib/domain/profile/service";
-import { AuthenticationError } from "@/lib/auth";
-import { AuthRequiredCard } from "@/components/auth-required-card";
-import { ListingGate } from "@/components/garderobe/local-threads/listing-gate";
+import { getGarmentById, type GarmentDetail } from "@/lib/domain/wardrobe/service";
+import { describeLoadFailure } from "../../load-failure";
 import { ListingForm } from "./listing-form";
+import type { WardrobePhoto } from "./use-listing-photos";
 
-/** 16c / w2c — list it locally, photos pre-picked from the piece's own images. */
-export default async function ListLocallyPage({
-  params
-}: {
-  params: Promise<{ garmentId: string }>;
-}) {
-  try {
-    const { garmentId } = await params;
-    const garment = await getGarmentById(garmentId);
+export const metadata: Metadata = { title: "Sell it nearby · Garderobe" };
 
-    if (!garment) {
-      notFound();
-    }
-
-    const profile = await getOrCreateProfile();
-
-    return (
-      <div className="mx-auto max-w-[520px] px-5 py-6 pb-16">
-        <Link
-          href={`/wardrobe/${garmentId}`}
-          className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]"
-        >
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          {garment.title || garment.category}
-        </Link>
-
-        <h1 className="pt-4 text-[30px] font-light leading-[1.05] text-[var(--ink)]">
-          list it locally
-        </h1>
-        <p className="pt-2 text-[12.5px] leading-[1.5] text-[var(--slate)]">
-          Stays in your wardrobe and your counts until it sells. No payment moves through
-          Garderobe — you and the buyer arrange cash, payid or a bank transfer yourselves.
-        </p>
-
-        <ListingGate
-          garmentId={garmentId}
-          ageConfirmed={Boolean(profile.age_confirmed_at)}
-          ageDeclined={Boolean(profile.age_declined_at)}
-          safetyBriefSeen={Boolean(profile.local_safety_brief_seen_at)}
-        >
-          <ListingForm
-            garmentId={garmentId}
-            suggestedTitle={garment.title || garment.category}
-            suggestedSize={garment.size ?? null}
-            wearCount={garment.wear_count}
-          />
-        </ListingGate>
-      </div>
+/** The piece's photos, with cut-outs first. A thumbnail repeats another photo at a smaller size. */
+function listingPhotos(images: GarmentDetail["images"]): WardrobePhoto[] {
+  const usable = images.filter((image) => image.image_type !== "thumbnail");
+  return [...usable]
+    .sort((left, right) => Number(right.image_type === "cutout") - Number(left.image_type === "cutout"))
+    .flatMap((image) =>
+      image.preview_url
+        ? [{ path: image.storage_path, url: image.preview_url, needsCopy: image.image_type !== "cutout" }]
+        : []
     );
-  } catch (error) {
-    if (error instanceof AuthenticationError) {
+}
+
+/** Puts one piece from the wardrobe up for sale nearby. */
+export default async function SellPage({ params }: { params: Promise<{ garmentId: string }> }) {
+  const { garmentId } = await params;
+
+  try {
+    const known = z.string().uuid().safeParse(garmentId).success;
+    const [garment, profile] = await Promise.all([known ? getGarmentById(garmentId) : null, getOrCreateProfile()]);
+    if (!garment) throw new BackendError("not_found", "That piece could not be found.");
+
+    const name = (garment.title || garment.category).toLowerCase();
+
+    if (!profile.suburb || profile.suburb_lat === null) {
       return (
-        <AuthRequiredCard
-          next="/wardrobe"
-          title="Sign in with Supabase to list a piece locally."
-          description="This page writes to user-owned tables protected by RLS, so it requires an authenticated Supabase session."
-        />
+        <PageFrame width="reading">
+          <PageHeader
+            back={{ href: `/wardrobe/${garmentId}`, label: name }}
+            title="sell it nearby"
+            summary="First, choose your suburb, so that people close by can find the piece. Buyers see the suburb and never your address."
+          />
+          <div className="pt-s32">
+            <SuburbPicker />
+          </div>
+        </PageFrame>
       );
     }
 
-    throw error;
+    return (
+      <ListingForm
+        piece={{
+          id: garmentId,
+          name,
+          size: garment.size ?? null,
+          wearCount: garment.wear_count
+        }}
+        suburb={profile.suburb}
+        photos={listingPhotos(garment.images)}
+        safety={toSafetyRecord(profile)}
+      />
+    );
+  } catch (error) {
+    return describeLoadFailure(error, {
+      next: `/local/list/${garmentId}`,
+      signedOutTitle: "sign in to sell a piece",
+      what: "this piece",
+      goneTitle: "that piece is not in your wardrobe",
+      goneDescription: "It may have been let go already. Everything else is where you left it."
+    });
   }
 }

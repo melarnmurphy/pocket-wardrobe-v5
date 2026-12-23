@@ -1,10 +1,9 @@
-"use client";
-
 import type { FormActionState } from "@/lib/ui/form-action-state";
 
+/** The result of a form, for a form with no single field to put the message beside. */
 export function FormFeedback({
   state,
-  className = "mt-4"
+  className = "mt-s14"
 }: {
   state:
     | FormActionState
@@ -20,15 +19,11 @@ export function FormFeedback({
   return (
     <p
       role={isProblem ? "alert" : "status"}
-      aria-live="polite"
-      className={`${className} flex items-start gap-3 rounded-[6px] border px-4 py-3 text-[12.5px] leading-[1.45] ${
-        isProblem
-          ? "border-[rgba(109,42,36,.2)] bg-[var(--blush)] text-[var(--blush-ink)]"
-          : "border-[var(--line)] bg-[rgba(255,255,255,0.82)] text-[var(--muted)]"
+      className={`${className} border-l-2 pl-s8 text-body ${
+        isProblem ? "border-danger font-medium text-danger" : "border-sage text-slate"
       }`}
     >
-      <span aria-hidden="true" className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${isProblem ? "bg-[var(--oxblood)]" : "bg-[var(--sage)]"}`} />
-      <span>{state.message}</span>
+      {state.message}
     </p>
   );
 }

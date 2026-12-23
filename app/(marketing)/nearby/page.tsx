@@ -11,18 +11,19 @@ import styles from "@/app/marketing.module.css";
 export const metadata: Metadata = {
   title: "Resale · Garderobe",
   description:
-    "List pieces for resale with their wear count attached. Garderobe never takes a cut."
+    "Sell clothes to someone in your part of Adelaide, meet in person and settle up directly. Garderobe never takes a cut."
 };
 
-const LISTINGS = [
-  { file: "dress-red-floral.png", name: "red floral midi", price: "A$120", meta: "unley · 6 km · worn 4 times" },
-  { file: "piece-sheer-blouse.png", name: "sheer blouse", price: "A$45", meta: "norwood · 4 km · worn twice" },
-  { file: "slip-dress-black.png", name: "black slip dress", price: "A$80", meta: "prospect · 9 km · worn 11 times" },
-  { file: "piece-black-heels.png", name: "black heels", price: "A$60", meta: "hyde park · 5 km · worn 8 times" },
-  { file: "shirt-dress-black.png", name: "shirt dress", price: "A$95", meta: "st peters · 3 km · worn once" },
-  { file: "piece-bias-skirt.png", name: "bias slip skirt", price: "A$55", meta: "goodwood · 7 km · worn 19 times" },
-  { file: "blouse-sheer-black.png", name: "black blouse", price: "A$40", meta: "kent town · 2 km · worn 6 times" },
-  { file: "gown-black-front.png", name: "black gown", price: "A$240", meta: "north adelaide · 8 km · worn twice" }
+/** These show what a listing looks like. Nobody is selling them, and the page says so. */
+const EXAMPLES = [
+  { file: "dress-red-floral.png", name: "red floral midi", price: "A$120", meta: "example · worn 4 times" },
+  { file: "piece-sheer-blouse.png", name: "sheer blouse", price: "A$45", meta: "example · worn twice" },
+  { file: "slip-dress-black.png", name: "black slip dress", price: "A$80", meta: "example · worn 11 times" },
+  { file: "piece-black-heels.png", name: "black heels", price: "A$60", meta: "example · worn 8 times" },
+  { file: "shirt-dress-black.png", name: "shirt dress", price: "A$95", meta: "example · worn once" },
+  { file: "piece-bias-skirt.png", name: "bias slip skirt", price: "A$55", meta: "example · worn 19 times" },
+  { file: "blouse-sheer-black.png", name: "black blouse", price: "A$40", meta: "example · worn 6 times" },
+  { file: "gown-black-front.png", name: "black gown", price: "A$240", meta: "example · worn twice" }
 ] as const;
 
 export default function NearbyMarketingPage() {
@@ -32,18 +33,14 @@ export default function NearbyMarketingPage() {
       <div className={styles.nearbyHead}>
         <div>
           <h1 className={styles.heroTitle}>not reaching for it? someone else might.</h1>
-          <p className={styles.meta}>61 pieces listed within 30 km, each with its wear count attached</p>
-        </div>
-        <div className={styles.chips} aria-hidden="true">
-          <span className={styles.chipFill}>adelaide</span>
-          <span className={styles.chipFill}>30 km</span>
-          <span className={styles.chipLine}>size 10</span>
-          <span className={styles.chipLine}>under A$150</span>
+          <p className={styles.meta}>
+            Sell to someone close by, across Adelaide. The pieces below are examples and are not for sale.
+          </p>
         </div>
       </div>
 
       <div className={styles.listingGrid}>
-        {LISTINGS.map((item) => (
+        {EXAMPLES.map((item) => (
           <article key={item.name}>
             <div className={styles.tilePhoto}>
               <Image
@@ -65,8 +62,8 @@ export default function NearbyMarketingPage() {
 
       <div className={styles.darkBar}>
         <p>
-          List pieces for resale with their wear count attached. Pick a public meeting place, settle
-          up directly and send a good piece into its next era.
+          Set a fair price with help from what similar pieces go for. Meet in a public place and settle up
+          directly, in cash if you like. Garderobe never handles the money or takes a cut.
         </p>
         <nav>
           <Link href={MARKETING_SIGN_IN} className={styles.ctaGhost}>

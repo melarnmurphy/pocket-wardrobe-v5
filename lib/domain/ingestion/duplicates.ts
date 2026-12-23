@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getRequiredUser } from "@/lib/auth";
+import type { ServiceContext } from "@/lib/domain/service-context";
 
 const matchSchema = z.object({
   id: z.string().uuid(),
@@ -18,10 +19,10 @@ export type DuplicateMatch = z.infer<typeof matchSchema>;
  */
 export async function findSimilarGarments(
   embedding: number[],
-  threshold = 0.92
+  { threshold = 0.92, ctx }: { threshold?: number; ctx?: ServiceContext } = {}
 ): Promise<DuplicateMatch | null> {
-  const user = await getRequiredUser();
-  const supabase = await createClient();
+  const user = ctx ? { id: ctx.userId } : await getRequiredUser();
+  const supabase = ctx ? ctx.supabase : await createClient();
 
   const { data, error } = (await supabase.rpc("match_garments_by_embedding" as never, {
     query_embedding: embedding,
@@ -30,7 +31,11 @@ export async function findSimilarGarments(
     match_count: 1
   } as never)) as { data: unknown; error: { message: string } | null };
 
-  if (error || !data || !Array.isArray(data) || data.length === 0) {
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!data || !Array.isArray(data) || data.length === 0) {
     return null;
   }
 

@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { Dialog } from "@/components/garderobe/dialog";
+import { FieldError } from "@/components/garderobe/field";
 import { showAppToast } from "@/lib/ui/app-toast";
 import type { AccountActionState } from "@/app/account/photos-actions";
 
@@ -37,9 +38,7 @@ export function DeletePhotosDialog({ open, onClose, garmentCount, action }: Dele
         confirmLabel="delete photos"
         onConfirm={() => formRef.current?.requestSubmit()}
       >
-        {state.status === "error" ? (
-          <p className="text-[11px] text-[var(--oxblood)]">{state.message}</p>
-        ) : null}
+        {state.status === "error" ? <FieldError>{state.message}</FieldError> : null}
       </Dialog>
       <form ref={formRef} action={formAction} className="hidden" />
     </>

@@ -48,6 +48,9 @@ describe("createPlusCheckoutSession", () => {
   const checkoutSessionsCreate = vi.fn();
   let annualPriceId: string | undefined;
 
+  // One mock with a changeable value, because replacing a mock inside a test can lose a race.
+  let billingCustomerId: string | null = null;
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
@@ -58,7 +61,7 @@ describe("createPlusCheckoutSession", () => {
       getUserEntitlements: vi.fn(async () => ({
         user_id: "22222222-2222-2222-2222-222222222222",
         plan_tier: "free",
-        billing_customer_id: null
+        billing_customer_id: billingCustomerId
       }))
     }));
     vi.doMock("@/lib/stripe", () => ({
@@ -66,6 +69,7 @@ describe("createPlusCheckoutSession", () => {
         checkout: { sessions: { create: checkoutSessionsCreate } }
       }))
     }));
+    billingCustomerId = null;
     annualPriceId = "price_annual_test";
     vi.doMock("@/lib/env", () => ({
       getServerEnv: vi.fn(() => ({ STRIPE_PLUS_ANNUAL_PRICE_ID: annualPriceId }))
@@ -88,13 +92,7 @@ describe("createPlusCheckoutSession", () => {
   });
 
   it("reuses an existing Stripe customer id rather than creating a new one", async () => {
-    vi.doMock("@/lib/domain/entitlements/service", () => ({
-      getUserEntitlements: vi.fn(async () => ({
-        user_id: "22222222-2222-2222-2222-222222222222",
-        plan_tier: "free",
-        billing_customer_id: "cus_existing123"
-      }))
-    }));
+    billingCustomerId = "cus_existing123";
     checkoutSessionsCreate.mockResolvedValue({ url: "https://checkout.stripe.com/session456" });
 
     const { createPlusCheckoutSession } = await import("@/lib/domain/billing/service");

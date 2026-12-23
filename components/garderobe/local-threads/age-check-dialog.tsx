@@ -4,22 +4,26 @@ import { Dialog } from "@/components/garderobe/dialog";
 
 type AgeCheckDialogProps = {
   open: boolean;
+  /** The answer is being saved. */
+  saving?: boolean;
   onConfirmAdult: () => void;
   onDeclineUnderage: () => void;
   onClose: () => void;
 };
 
-/** Missing item, "age check". Policy default on decline, LOCAL_THREADS_TRUST_SAFETY_SPEC.md section 8. */
-export function AgeCheckDialog({ open, onConfirmAdult, onDeclineUnderage, onClose }: AgeCheckDialogProps) {
+/** Accounts open at 16. Buying and selling in person is for people who are 18 or over. */
+export function AgeCheckDialog({ open, saving = false, onConfirmAdult, onDeclineUnderage, onClose }: AgeCheckDialogProps) {
   return (
     <Dialog
       open={open}
       onClose={onClose}
       onCancel={onDeclineUnderage}
       title="confirm you're 18 or over"
-      description="local threads means arranging your own handover with a stranger, so it's for adults only."
+      description="Buying and selling nearby means meeting someone you do not know, so it is for adults only."
       cancelLabel="I'm under 18"
       confirmLabel="I'm 18 or over"
+      confirmPending={saving}
+      confirmPendingLabel="saving"
       onConfirm={onConfirmAdult}
     />
   );
@@ -27,17 +31,22 @@ export function AgeCheckDialog({ open, onConfirmAdult, onDeclineUnderage, onClos
 
 type AgeBlockedDialogProps = {
   open: boolean;
+  /** The API's own reason, which replaces the usual explanation. */
+  reason?: string | null;
   onDismiss: () => void;
 };
 
-/** Terminal state after declining the age check. Names what still works, not just what doesn't. */
-export function AgeBlockedDialog({ open, onDismiss }: AgeBlockedDialogProps) {
+/** Says what still works, as well as what does not. */
+export function AgeBlockedDialog({ open, reason, onDismiss }: AgeBlockedDialogProps) {
   return (
     <Dialog
       open={open}
       onClose={onDismiss}
-      title="local threads needs an adult"
-      description="you can still browse resale, but listing a piece or messaging a seller stays off until you're 18."
+      title="selling and messaging need an adult"
+      description={
+        reason ||
+        "You can still look through everything nearby. Listing a piece or messaging a seller stays off until you're 18. If you answered by mistake, you can change it in your account."
+      }
       confirmLabel="ok"
       hideCancel
       onConfirm={onDismiss}

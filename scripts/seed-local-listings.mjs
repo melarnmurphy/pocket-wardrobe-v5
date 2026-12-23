@@ -15,32 +15,15 @@
 //
 // Each --email/--suburb pair lists up to 3 of that user's own garments
 // (oldest first) that don't already have a live listing. Suburb must be one
-// of lib/domain/local-threads/adelaide-suburbs.ts's names.
+// of the names in backend/src/garderobe/data/suburbs.json.
 
+import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 
-const ADELAIDE_SUBURBS = {
-  adelaide: [-34.9285, 138.6007],
-  "north adelaide": [-34.9081, 138.5942],
-  norwood: [-34.9203, 138.6295],
-  unley: [-34.9497, 138.6062],
-  glenelg: [-34.9805, 138.5183],
-  prospect: [-34.8814, 138.5942],
-  burnside: [-34.9328, 138.6428],
-  walkerville: [-34.8994, 138.6103],
-  "west lakes": [-34.8686, 138.5028],
-  "henley beach": [-34.9161, 138.4956],
-  "mawson lakes": [-34.8083, 138.6161],
-  modbury: [-34.8306, 138.6842],
-  marion: [-35.0092, 138.5586],
-  brighton: [-35.0161, 138.5217],
-  mitcham: [-34.9781, 138.6194],
-  "st peters": [-34.9042, 138.6153],
-  campbelltown: [-34.8969, 138.6614],
-  "port adelaide": [-34.8464, 138.5031],
-  semaphore: [-34.8386, 138.4886],
-  hindmarsh: [-34.9067, 138.5722]
-};
+const suburbFile = new URL("../backend/src/garderobe/data/suburbs.json", import.meta.url);
+const SUBURBS = Object.fromEntries(
+  JSON.parse(readFileSync(suburbFile, "utf8")).map(({ name, lat, lng }) => [name.toLowerCase(), [lat, lng]])
+);
 
 function parseArgs(argv) {
   const pairs = [];
@@ -82,8 +65,8 @@ async function main() {
     throw new Error("Provide at least two --email/--suburb pairs to test cross-account distance.");
   }
   for (const pair of pairs) {
-    if (!pair.suburb || !ADELAIDE_SUBURBS[pair.suburb]) {
-      throw new Error(`Unknown or missing suburb for ${pair.email}. See ADELAIDE_SUBURBS above.`);
+    if (!pair.suburb || !SUBURBS[pair.suburb]) {
+      throw new Error(`Unknown or missing suburb for ${pair.email}. See backend/src/garderobe/data/suburbs.json.`);
     }
   }
 
@@ -92,7 +75,7 @@ async function main() {
 
   for (const { email, suburb } of pairs) {
     const userId = await resolveUserIdByEmail(supabase, email);
-    const [lat, lng] = ADELAIDE_SUBURBS[suburb];
+    const [lat, lng] = SUBURBS[suburb];
 
     const { data: garments, error: garmentsError } = await supabase
       .from("garments")

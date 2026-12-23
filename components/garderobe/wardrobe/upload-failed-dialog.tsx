@@ -32,7 +32,7 @@ const COPY: Record<
   }
 };
 
-/** MODALS.md §3 — "upload failed / unsupported file": HEIC, size caps, a dead product URL. */
+/** Explains why a file or a link could not be read, and what to try instead. */
 export function UploadFailedDialog({ open, errorCode, onClose, onRetry }: UploadFailedDialogProps) {
   const copy = COPY[errorCode];
 

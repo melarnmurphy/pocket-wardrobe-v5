@@ -2,15 +2,16 @@
 
 import { useActionState, useEffect } from "react";
 import { FormFeedback } from "@/components/form-feedback";
+import { Field, PillButton, Select } from "@/components/garderobe";
+import { PageSection } from "@/components/garderobe/templates";
 import { showAppToast } from "@/lib/ui/app-toast";
-import {
-  adminEntitlementActionState,
-  saveEntitlementAction,
-  type AdminEntitlementActionState
-} from "@/app/admin/entitlements/actions";
+import { saveEntitlementAction } from "@/app/admin/entitlements/actions";
+import { adminEntitlementActionState, type AdminEntitlementActionState } from "@/app/admin/entitlements/action-state";
+
+const PLAN_OPTIONS = ["free", "pro", "premium"].map((plan) => ({ value: plan, label: plan }));
 
 export function EntitlementAdminForm() {
-  const [state, formAction] = useActionState<AdminEntitlementActionState, FormData>(
+  const [state, formAction, isPending] = useActionState<AdminEntitlementActionState, FormData>(
     saveEntitlementAction,
     adminEntitlementActionState
   );
@@ -19,69 +20,24 @@ export function EntitlementAdminForm() {
     if (state.status === "success" && state.message) {
       showAppToast({ message: state.message, tone: "success" });
     }
-  }, [state.message, state.status]);
+  }, [state]);
 
   return (
-    <form action={formAction} className="pw-panel-soft space-y-5 p-6">
-      <div>
-        <p className="text-[11px] uppercase tracking-[0.24em] text-[var(--muted)]">
-          Manual Entitlements
+    <PageSection title="change someone's plan">
+      <form action={formAction} className="flex flex-col gap-s20">
+        <p className="text-body text-slate">
+          Until billing is connected, this is how a plan is granted or taken away. Give an email address or a user ID.
         </p>
-        <h2 className="mt-3 text-2xl font-semibold tracking-[-0.03em]">
-          Grant or revoke plans directly
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Use this before billing exists. It writes to <code>user_entitlements</code> through the
-          same sync service used by the billing webhook scaffold.
-        </p>
-      </div>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">User Email</span>
-        <input
-          name="user_email"
-          type="email"
-          placeholder="you@example.com"
-          className="rounded-[8px] border border-[var(--line)] bg-white px-4 py-3 outline-none"
-        />
-      </label>
-
-      <div className="flex items-center gap-3 text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-        <span className="h-px flex-1 bg-[var(--line)]" />
-        <span>or</span>
-        <span className="h-px flex-1 bg-[var(--line)]" />
-      </div>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">User ID</span>
-        <input
-          name="user_id"
-          placeholder="00000000-0000-0000-0000-000000000000"
-          className="rounded-[8px] border border-[var(--line)] bg-white px-4 py-3 outline-none"
-        />
-      </label>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Plan Tier</span>
-        <select
-          name="plan_tier"
-          defaultValue="premium"
-          className="rounded-[8px] border border-[var(--line)] bg-white px-4 py-3 outline-none"
-        >
-          <option value="free">free</option>
-          <option value="pro">pro</option>
-          <option value="premium">premium</option>
-        </select>
-      </label>
-
-      <button
-        type="submit"
-        className="pw-button-primary"
-      >
-        Save Entitlements
-      </button>
-
-      <FormFeedback state={state} />
-    </form>
+        <Field label="email address" name="user_email" type="email" autoComplete="off" optional />
+        <Field label="user ID" name="user_id" autoComplete="off" optional />
+        <Select label="plan" name="plan_tier" defaultValue="premium" options={PLAN_OPTIONS} />
+        <div>
+          <PillButton type="submit" size="compact" fullWidth={false} pending={isPending} pendingLabel="saving">
+            save the plan
+          </PillButton>
+        </div>
+        <FormFeedback state={state} className="" />
+      </form>
+    </PageSection>
   );
 }

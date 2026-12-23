@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { AuthenticationError } from "@/lib/auth";
+import { greetingForHour, MARKET_TIME_ZONE, marketTime } from "@/lib/domain/market-time";
 import { pickOwnedTrend } from "@/lib/domain/outfits/appeal";
+import { recentOutfitGarmentIds } from "@/lib/domain/outfits/recent-wears";
 import {
   listSavedOutfits,
   listUserTrendMatchesWithSignals
@@ -9,6 +11,8 @@ import { suggestTodayOutfit } from "@/lib/domain/outfits/today";
 import { listStyleRules } from "@/lib/domain/style-rules/service";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { AuthRequiredCard } from "@/components/auth-required-card";
+import { PageHeader } from "@/components/garderobe";
+import { PageFrame } from "@/components/garderobe/templates";
 import { OwnedTrendCard } from "@/components/owned-trend-card";
 import { TodayOutfitCard } from "@/components/today-outfit-card";
 import { ClosetUnlockSection } from "@/app/wardrobe/(closet)/closet-unlock-section";
@@ -16,7 +20,7 @@ import { WardrobeSnapshot } from "@/components/wardrobe-snapshot";
 import { WardrobeInsights } from "@/components/wardrobe-insights";
 
 export const metadata = {
-  title: "Today — Garderobe"
+  title: "Today"
 };
 
 export default async function TodayPage() {
@@ -27,37 +31,27 @@ export default async function TodayPage() {
       listUserTrendMatchesWithSignals(),
       listSavedOutfits()
     ]);
-    // Server-rendered snapshot boundary; this is intentionally evaluated once per request.
-    // eslint-disable-next-line react-hooks/purity
-    const nowMs = Date.now();
-    const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
-    const recentOutfitGarmentIds = savedOutfits.flatMap((outfit) => {
-      const created = outfit.created_at ? Date.parse(outfit.created_at) : 0;
-      if (Number.isNaN(created) || created < weekAgo) return [];
-      return outfit.items.map((item) => item.garment_id);
-    });
+    const now = new Date();
     const todayOutfit = suggestTodayOutfit({
       garments,
       styleRules,
-      recentOutfitGarmentIds,
-      nowMs
+      recentOutfitGarmentIds: recentOutfitGarmentIds(savedOutfits, now.getTime()),
+      nowMs: now.getTime()
     });
     const ownedTrend = pickOwnedTrend(trendMatches);
-    const weekday = new Date().toLocaleDateString("en-AU", {
-      weekday: "long",
-      day: "numeric",
-      month: "long"
-    });
 
     return (
-      <main className="mx-auto max-w-[1120px] px-6 py-8 md:px-10">
-        <p className="text-[8.5px] font-semibold uppercase tracking-[.2em] text-[var(--stone)]">
-          {weekday}
-        </p>
-        <h1 className="pt-3 text-[34px] font-light leading-none text-[var(--ink)]">
-          good morning
-        </h1>
-        <div className="mt-[22px] flex max-w-4xl flex-col border-t pt-[22px]" style={{ borderColor: "rgba(30,26,23,.11)" }}>
+      <PageFrame>
+        <PageHeader
+          title={greetingForHour(marketTime(now).hour)}
+          summary={now.toLocaleDateString("en-AU", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            timeZone: MARKET_TIME_ZONE
+          })}
+        />
+        <div className="pt-s32">
           <TodayOutfitCard outfit={todayOutfit} />
           <WardrobeSnapshot garments={garments} />
           <WardrobeInsights garments={garments} />
@@ -66,18 +60,16 @@ export default async function TodayPage() {
             <ClosetUnlockSection />
           </Suspense>
         </div>
-      </main>
+      </PageFrame>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
-        <main className="px-6 py-8">
-          <AuthRequiredCard
-            next="/today"
-            title="Sign in to see what to wear today."
-            description="This page reads your wardrobe and writes wear events, so it needs an authenticated session."
-          />
-        </main>
+        <AuthRequiredCard
+          next="/today"
+          title="sign in to see what to wear today"
+          description="Your wardrobe is private to you. Sign in and you will come straight back here."
+        />
       );
     }
     throw error;

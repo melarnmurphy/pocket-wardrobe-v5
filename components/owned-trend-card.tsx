@@ -1,29 +1,26 @@
-import Link from "next/link";
-import type { Route } from "next";
 import type { UserTrendMatchWithSignal } from "@/lib/domain/trends";
 import { matchedGarmentIds } from "@/lib/domain/outfits/appeal";
+import { PillLink, Tag } from "@/components/garderobe";
 
+/** A trend that the wardrobe already covers, with a way to wear it. */
 export function OwnedTrendCard({ match }: { match: UserTrendMatchWithSignal }) {
   const garmentIds = matchedGarmentIds(match);
-  const trendId = match.trend_signal_id;
-  const params = new URLSearchParams({ mode: "trend", trend: trendId });
-  if (garmentIds.length) params.set("item", garmentIds.join(","));
-  const href = `/outfits?${params.toString()}` as Route;
-  const kind = match.match_type === "exact_match" ? "On you" : "Close to you";
+  const params = new URLSearchParams({ mode: "trend", trend: match.trend_signal_id });
+  if (garmentIds.length) params.set("pieces", garmentIds.join(","));
 
   return (
-    <section className="border-t border-b border-[var(--line)] py-8">
-      <p className="pw-kicker">{kind}</p>
-      <h2 className="mt-3 text-2xl font-semibold tracking-[-0.04em]">
-        You already own {match.trend_signal.label}
-      </h2>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-        Style it from pieces already in the closet. The planner will keep those garments in the look.
+    <section className="border-y border-line-section py-s32">
+      <div className="flex flex-wrap items-center justify-between gap-x-s20 gap-y-s8">
+        <h2 className="text-section text-ink">you already own {match.trend_signal.label.toLowerCase()}</h2>
+        <Tag>{match.match_type === "exact_match" ? "on you" : "close to you"}</Tag>
+      </div>
+      <p className="pt-s8 text-body text-slate">
+        Style it from pieces already in your wardrobe. The planner keeps those pieces in the look.
       </p>
-      <div className="mt-6">
-        <Link href={href} className="pw-button-primary">
-          Style it
-        </Link>
+      <div className="pt-s20">
+        <PillLink href={`/outfits?${params.toString()}`} variant="secondary" size="compact" fullWidth={false}>
+          style it
+        </PillLink>
       </div>
     </section>
   );

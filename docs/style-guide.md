@@ -1,169 +1,233 @@
-# Garderobe Style Guide
+# Garderobe style guide
 
-## Direction
+Garderobe reads like a well-kept atelier ledger: Karla on cream, hairlines instead of boxes, and garments as the only pictures. This guide says which part to use and why. The living catalogue at `/garderobe-primitives` shows every part in every state, with its props.
 
-Garderobe should feel like a well-kept atelier ledger, not a beige utility app and not a
-neon SaaS dashboard. The visual language is:
+This set is the only visual language for signed-in screens. A screen is a template with primitives in its slots, so a screen that needs a new style is a sign that the set needs a new part.
 
-- warm and editorial, oxblood on cream
-- premium through restraint, not through gradient or glow
-- numerals carry the page — wear counts, unlock scores, prices are set large and quiet
-- lowercase everywhere except micro labels, which are uppercase and spaced
+## Where things live
 
-This direction supersedes the earlier violet / electric-purple palette. That palette is
-retired; nothing in the app should reference it.
+| what | where |
+| --- | --- |
+| tokens | the `@theme` block in `app/globals.css` |
+| primitives | `@/components/garderobe` |
+| page templates | `@/components/garderobe/templates` |
+| catalogue | `app/(marketing)/garderobe-primitives` |
 
-## Core palette
+The older `pw-*` and `gw-*` classes still work for screens that have not moved yet. New work does not use them.
 
-| token | hex | use |
+## How to build a new screen
+
+1. **Name the screen's one job.** The primary button says that job, and a screen has only one primary button.
+2. **Choose the template** from the table below. The template sets the width, the gutters and the phone layout.
+3. **Fill its slots with primitives.** Start with `PageHeader`, then the content, then the actions.
+4. **Write the other states.** A list needs an `EmptyState`. Anything fetched needs an `ErrorState`. A private page needs a `SignedOutState`.
+5. **Add the route's `loading.tsx`** with `PageSkeleton`, choosing the variant that matches the template. One quiet skeleton replaces the whole page, so no section has its own spinner.
+6. **Check the screen** at 360px, 390px and 1440px, then use it with only the keyboard.
+
+```tsx
+import { EmptyState, FilterBar, Chip, ListingCard, PageHeader, PillLink } from "@/components/garderobe";
+import { CardGrid, ListPage } from "@/components/garderobe/templates";
+
+export default async function MyListingsPage() {
+  const listings = await getMyListings();
+
+  return (
+    <ListPage
+      header={
+        <PageHeader
+          title="my listings"
+          summary={`${listings.length} live now.`}
+          actions={<PillLink href="/wardrobe" size="compact">list a piece</PillLink>}
+        />
+      }
+      filters={
+        <FilterBar label="filter listings" result={`showing ${listings.length}`}>
+          <Chip href="?status=live" pressed>live</Chip>
+          <Chip href="?status=sold">sold</Chip>
+        </FilterBar>
+      }
+    >
+      {listings.length === 0 ? (
+        <EmptyState title="nothing listed yet" description="Choose a piece you no longer wear." />
+      ) : (
+        <CardGrid>
+          {listings.map((listing) => (
+            <ListingCard key={listing.id} {...listing} />
+          ))}
+        </CardGrid>
+      )}
+    </ListPage>
+  );
+}
+```
+
+## Page templates
+
+| template | use it for | slots |
 | --- | --- | --- |
-| oxblood | `#6d2a24` | primary action, accents, links, active state |
-| oxblood dark | `#43170f` | link hover |
-| blush | `#f2d6cb` | second colour (default) — highlight blocks, toast marks |
-| blush ink | `#4a1f16` | text on blush |
-| blush mid | `#6d3a2c` | body text on blush |
-| ink | `#1e1a17` | primary text, dark chips, toasts |
-| cream | `#faf7f2` | app background (light screens) |
-| paper | `#f2ece3` | cut-out tile background, page ground |
-| paper warm | `#f3eee6` | sticky footer bar |
-| stone | `#8b8177` | secondary text, meta |
-| slate | `#6b6459` | body copy |
-| slate dark | `#4a453f` | dense body copy |
-| sage | `#4f6350` | positive status (connected, sold) |
-| night | `#141210` | dark screen background |
-| night raised | `#2a2522` | dark card / modal column ground |
+| `ListPage` | a collection to look through | `header`, `filters`, `notice`, `children`, `footer` |
+| `DetailPage` | one piece, look or listing | `back`, `media`, `summary`, `actions`, `children` |
+| `SplitView` | a list with the open item beside it, such as threads | `listHeader`, `list`, `detailHeader`, `detail`, `composer` |
+| `MapListPage` | pieces near a place | `header`, `filters`, `map`, `mapNote`, `children` |
+| `FormPage` | one task with fields | `header`, `children`, `actions`, `error`, `aside` |
+| `AuthPage` | signing in, starting a wardrobe, resetting a password | `title`, `description`, `cover`, `children`, `alternate`, `legal` |
 
-Hairlines: `1px solid rgba(30,26,23,.11)` inside cards and lists, `rgba(30,26,23,.14)` for
-section rules, `rgba(30,26,23,.18)` for page rules. On dark: `rgba(255,255,255,.28)`.
-Fills: `rgba(30,26,23,.07)` chips and inactive fields, `rgba(30,26,23,.16)` off-state toggles.
+- Every template renders `main`. Pass `as="div"` only when a layout already supplies one.
+- `SplitView` shows one side at a time on a phone. Set `active` from the route, so that the back button works.
+- `MapListPage` takes any map as a slot. On a phone it starts with the list and has its own list or map switch, so a page never adds one. The list always holds everything the map shows, because a map cannot be the only way to reach a listing.
+- `PageFrame`, `PageSection` and `CardGrid` are the pieces templates are made from. Use them inside a slot.
+- A page has one content width, which its headings, copy and blocks all share. Copy is never capped narrower than the heading above it.
 
-## Usage rules
+## Primitives
 
-- Oxblood is the product foundation: primary buttons, active states, links.
-- Blush is the second colour for highlight blocks and toast marks. It is not mixed with
-  another highlight colour on the one screen.
-- Sage is reserved for positive status only — connected, sold, live — never a decorative accent.
-- No gradients as a brand device. No violet, electric purple, hot pink, acid yellow or cyber
-  mint anywhere in the product.
+### Actions
 
-### Garment image ground
+| part | use it when | use something else when |
+| --- | --- | --- |
+| `PillButton` | a press does something | the press goes to a page: `PillLink` |
+| `TextLink` | the quiet third choice, such as skipping | it is the main action |
+| `Chip` | a filter or small choice can be pressed | it cannot be pressed: `Tag` |
+| `SegmentedChips` | one answer from two to five short words | each answer needs a sentence: `RadioCard` |
+| `Toggle` | a setting takes effect at once | the form has a save button |
 
-The page ground should feel like warm gallery paper, not a coloured panel behind the clothes.
-Keep the cream/paper base quiet and use only a very soft, low-saturation warmth behind a
-featured cut-out when separation is needed. The garment remains the visual anchor.
+- `primary` is oxblood, once per screen. `secondary` is outlined. `neutral` is ink, for a strong action that is not the main one. `on-blush` sits on a highlight.
+- Buttons are 52px high. `size="compact"` is 44px, for modals, cards and page headers.
+- A button that is working takes `pending` and `pendingLabel`. It keeps its width and focus, and it ignores further presses. Do not use `disabled` for this, because a disabled button drops the keyboard focus.
 
-- Preserve the cream base; reduce peach/yellow saturation rather than increasing contrast.
-- Keep any warmth local and diffuse, with no obvious gradient boundary.
-- Use a faint soft shadow beneath cut-outs to ground them without boxing them in.
-- Prefer cut-outs on the continuous page surface; do not add decorative image cards.
-- On mobile, let the image ground collapse naturally with the content rather than becoming a
-  tall coloured slab.
+### Forms
 
-This is the visual reading: **warm gallery wall**, not **coloured panel**.
+`Field`, `TextArea`, `Select` and `MoneyField` share `label`, `hint`, `error` and `optional`. The label is always visible, because a placeholder disappears as soon as someone types.
 
-### Product surface schema
+- Mark the optional fields, not the required ones.
+- `MoneyField` works in whole cents. An empty field means no price, which is never the same as A$0.
+- `RadioCardGroup` holds two to four `RadioCard`s that each need a line of explanation.
+- `FormPage` shows an error about the whole form. An error about one field belongs to that field.
 
-The signed-in product follows one continuous editorial surface across today, wardrobe,
-lookbook, calendar, trends, and resale. Feature pages may change their content, but not their
-visual grammar:
+### Modals
 
-- spacing scale: `4 · 8 · 14 · 20 · 32 · 46 · 64`;
-- hairline rules and square surfaces do the structural work;
-- almost no radius except pill buttons and toggles;
-- serif display titles, Karla body copy, and uppercase tracked micro labels;
-- cut-outs carry emphasis; cards should not compete with them;
-- one continuous cream ground rather than a collection of boxed sections.
-
-### Editorial product rulings
-
-The current product direction is the reference for all signed-in surfaces:
-
-- One continuous page surface replaces segmented cards.
-- Hairline rules create structure without adding visual noise.
-- The editorial hierarchy is clear: one daily recommendation, then supporting evidence.
-- The sidebar feels like part of the product system, not a separate dashboard.
-- Serif display type gives the product a distinctive identity.
-- “Worn this week” and “worth knowing” make the data feel useful, not merely administrative.
-
-Refinements to preserve as the product expands:
-
-- Reduce the number of tiny uppercase labels; they should not compete with one another.
-- Make the primary daily action the most visually dominant control on the page.
-- Keep the palette restrained: cream, ink, oxblood, and one soft warmth are enough.
-- Let large hero image areas collapse elegantly on mobile instead of becoming tall slabs.
-- Apply the continuous editorial surface to wardrobe, lookbook, calendar, trends, and resale.
-- Keep dense controls—filters, editing, and tagging—in drawers or sheets so the main pages
-  retain their calm rhythm.
-- Treat the colour wheel as a quiet explanatory layer inside outfit reasoning, never as
-  another prominent dashboard.
-
-## Shape system
-
-- Pills and toggles: `100px` radius.
-- Bottom sheets: `20px` top corners, with a `38 × 3px` grab handle.
-- Modal cards: `14px` radius.
-- Inputs and tiles: `5–6px` radius.
-- Cut-out thumbnails: `3px` radius. Swatches: `4px` radius.
-- Primary button: full width, `52px` height, `100px` radius, oxblood fill, uppercase label.
-  Secondary: same height, `1px rgba(30,26,23,.22)` border, transparent fill. Both drop to
-  `44px` inside modals.
-- Toggle: `42 × 25px`, knob `19px`.
-
-## Typography
-
-Karla carries everything except monospace values. Everything is lowercase except micro
-labels, which are uppercase.
-
-| role | spec |
+| part | use it for |
 | --- | --- |
-| screen title | `300 34px/1.05`, ink; `30px` on dense screens |
-| section heading | `300 26px/1.1`, ink |
-| card statement | `300 21px/1.25` in modals, `400 17px/1.35` in cards |
-| item name | `400 14.5px/1.2`, ink (`14px` in lists) |
-| body copy | `400 12.5px/1.5`, slate; `400 11.5px/1.5` on dark |
-| meta | `400 11px/1.4`, stone |
-| micro label | `600 8–8.5px/1`, `letter-spacing .16–.24em`, uppercase |
-| button label | `600 9–10px/1`, `letter-spacing .18–.22em`, uppercase |
-| chip | `400 10–11px/1` |
-| big numeral | `300 26–64px/1` — numerals carry the page |
-| monospace | IBM Plex Mono, for URLs and spec values only |
+| `Dialog` | one question with at most two answers |
+| `BottomSheet` | a few actions on one object, using `SheetAction` |
+| `SidePanel` | a form or detail while the page stays in view, which becomes a sheet on a phone |
+| `PillToast` | the result of an action, with one undo at most |
 
-- Display: **Karla** (weights 300–700; 300 and 400 carry almost everything).
-- Monospace: **IBM Plex Mono** 400/500, for URLs and spec values only.
+All of them share `ModalBase`, which traps focus, closes on Escape, returns focus and stops the page scrolling. The scrim is ink at .55, which replaces the .45 in `docs/design/design_handoff_garderobe/MODALS.md`.
 
-### Marketing homepage
+- Never open a dialog to report success. Call `showAppToast` instead.
+- In a destructive dialog, the button names the act: "take it down", not "OK".
+- `dismissible={false}` is only for a decision that must be answered.
+- A page that someone might link to or return to is a route, not a modal.
 
-The unauthenticated `/` route is a print cover, not the atelier ledger. It keeps Karla
-for body, nav, CTAs and the cover headline, then uses:
+### Content
 
-| role | spec |
-| --- | --- |
-| masthead (blue cover) | **Bodoni Moda** 700, paper, tight tracking |
-| masthead (sage colourway) | **Abril Fatface** 400, paper |
-| contents numerals and row labels | **Bodoni Moda** 400, orange numerals / ink labels |
+- **`CutoutTile`** shows a garment on paper. Use `lifted` for one featured piece per page. Without a photo it shows a striped ground.
+- **`HairlineListRow`** is the standard list, with `leading`, `title`, `meta` and `trailing`.
+- **`StatBlock`** sets a number large, because numerals carry the page. `StatGroup` holds two to four of them.
+- **`Tag`** states a fact. The `question` tone has a dashed edge and marks a guess that the owner should check.
+- **`PageHeader`** opens every page, and its summary gives facts rather than a slogan.
+- **`FilterBar`** holds chips and the number of results.
 
-Cover tokens live beside the product palette in `app/globals.css` (`--cover-blue`,
-`--cover-sage`, `--green-head`, `--green-body`, `--orange`). They are for that route
-only — oxblood on cream remains the in-app system. Do not mix violet or Space Grotesk
-back in.
+### Resale
 
-## Motion
+- **`ListingCard`** is one link. Distance is measured between suburbs, so it always says "about".
+- **`PriceGuide`** says how many prices the range rests on. It also says whether they are sales or asking prices. With too few, it shows no range.
+- **`PriceGuide audience="buyer"`** hides what the seller paid. Treat that as a second safeguard: the server must not send the figure to a buyer.
+- **`OfferCard`** and **`HandoverCard`** show a button only for the handlers you pass. They display a decision, while the server makes it. Pass `alreadyReserved` to `HandoverCard` when the piece is already held for this buyer, and `onChangeTime` to offer another time. A change to an agreed plan is a second card with `suggestedChange`, placed under the plan that stands, which takes `quiet` while the change needs an answer.
+- **`MessageBubble`** covers sent, sending and failed messages. A failed message always offers another try.
 
-Four keyframes only, nothing else animates: no parallax, no springs, no playful bounce.
+Garderobe never takes payment. Copy beside a price says that people pay each other in person.
 
-- `gwPop` — `0.45s` ease, scale `.88→1`, entering cards.
-- `gwGrow` — `1.3–1.4s` ease, `scaleX` from the left, progress and score bars.
-- `gwDot` — staggered dot reveals.
-- `gwSpin` — `1.1s` linear infinite, processing rings.
+### States
 
-## Trends section
+- **`EmptyState`** names the next step.
+- **`ErrorState`** says what is safe and what to do. It never shows a raw error, and `reference` carries the code for support.
+- **`SignedOutState`** takes `next`, so that signing in returns to the page someone asked for.
 
-Trends reads as a data surface within the same system, not a separate visual product. It
-uses the same oxblood/cream tokens as the rest of the app; the big-numeral treatment does
-the work of making it feel like its own place.
+## Tokens
 
-## Source of truth
+### Colour
 
-The canonical version of this table, with full component states, lives in
-`docs/design/design_handoff_garderobe/Garderobe Style Sheet.dc.html`. Where the two
-disagree, the `.dc.html` file wins and this file should be updated to match.
+| class name | hex | use |
+| --- | --- | --- |
+| `cream` | `#faf7f2` | the page |
+| `paper` | `#f2ece3` | behind a cut-out |
+| `paper-warm` | `#f3eee6` | a bar that stays in view |
+| `ink` | `#1e1a17` | headings and primary text |
+| `slate` | `#6b6459` | body copy |
+| `ink-meta` | `#71685f` | small text |
+| `oxblood` | `#6d2a24` | the main action, links and danger |
+| `oxblood-dark` | `#43170f` | hover on oxblood |
+| `blush` | `#f2d6cb` | one highlight per screen |
+| `blush-ink`, `blush-mid` | `#4a1f16`, `#6d3a2c` | text on blush |
+| `sage` | `#4f6350` | a good result only |
+| `stone` | `#8b8177` | decoration, never text |
+| `line`, `line-section` | ink at .11 and .14 | rules inside lists and between sections |
+| `line-control` | ink at .55 | the edge of anything pressed or typed in |
+
+`text-meta` is a size and `text-ink-meta` is a colour. Tailwind reads both from `text-*`, so the colour carries the longer name.
+
+There are no gradients. Violet, electric purple and neon colours are retired.
+
+### Type
+
+Karla carries everything, and the app has no serif. IBM Plex Mono is only for URLs and specification values.
+
+| class | size and line | use |
+| --- | --- | --- |
+| `text-display` | 46/48, light | a page title on a desktop |
+| `text-title` | 34/36, light | a page title on a phone |
+| `text-section` | 26/29, light | a section |
+| `text-statement` | 21/26, light | a dialog title |
+| `text-item` | 15/19 | the name of a piece |
+| `text-body` | 14/21 | copy |
+| `text-meta` | 12/17 | supporting facts, and the smallest reading size |
+| `label-caps` | 10.5/12, semi-bold | button labels only |
+| `text-numeral-sm`, `-md`, `-lg` | 26, 40, 64 | prices, counts and times |
+
+Uppercase belongs to buttons. A small uppercase line above a heading is not part of this language.
+
+### Space, shape and motion
+
+- Space: `s4`, `s8`, `s14`, `s20`, `s32`, `s46` and `s64`, as in `p-s14` or `gap-s20`.
+- Radius: `rounded-tile` 3px, `rounded-control` 5px, `rounded-modal` 14px, `rounded-sheet` 20px and `rounded-pill`.
+- Width: `max-w-reading` 44rem and `max-w-wide` 75rem.
+- Shadow: `drop-shadow-lifted` under a featured cut-out, and `shadow-panel-edge` beside a side panel. Nothing else has a shadow.
+- Motion: `press`, `slide-panel`, `animate-pop`, `animate-grow`, `animate-dot` and `animate-spin-ring`. The ring is for photos being processed, never for a page loading. All motion stops when the device asks for less.
+
+When a section needs separating, try space first, then a hairline, then a heading. A box is the last choice.
+
+## Copy
+
+- Titles, names and labels are lowercase. Body copy is in sentences, with capitals and full stops.
+- Use Australian English and the words a person would say: piece, worn, handover, suburb.
+- A button says what happens: "list it locally", not "submit". Its toast uses the same words.
+- An error says what is wrong and how to fix it, without blame.
+- Say how sure you are. "About 3 km" and "based on 8 asking prices, not sales" are honest, while a bare figure is not.
+- Never mention databases, tokens or services to a customer.
+- Prices read as A$95, or A$95.50 when there are cents. Use `formatAud`. Meeting times come from `formatMeetingTime`, in the time zone of the meeting place.
+- Do not join clauses with a dash.
+
+## Accessibility
+
+- Text has a contrast of at least 4.5 to 1. Control edges have at least 3 to 1. `ink-meta` passes on cream and paper but not on blush, where `blush-mid` takes its place.
+- Everything interactive shows the 2px oxblood focus ring. Never remove an outline without putting a visible one back. On ink, set `--focus-ring` to blush.
+- Targets are 44px where there is room, and never below 24px. Chips grow to 44px on a touch screen.
+- Every control has a visible label. An icon button has a spoken one.
+- Colour never carries a meaning alone. A sold piece says "sold".
+- A page has one `h1`, and headings do not skip a level. Set `as` on a card or state to fit.
+- A cut-out's `alt` describes the piece. When its name is printed beside it, `alt=""` avoids saying it twice.
+- Everything works from the keyboard, including the results on a map.
+
+## The public cover
+
+The signed-out `/` route is a print cover, not the ledger, so it is the only place with other type. It uses Bodoni Moda and Abril Fatface with its own tokens: `--cover-blue`, `--cover-sage`, `--green-head`, `--green-body` and `--orange`. Those tokens never appear on a signed-in screen.
+
+## Changing the set
+
+1. Change the token or primitive, never a copy of it on one page.
+2. Show the new state in the catalogue, with content that is clearly an example.
+3. Test the behaviour in `components/garderobe/__tests__`.
+4. Update this guide in the same change.
+
+The original handoff in `docs/design/design_handoff_garderobe` explains where the language came from. Where the two differ, this guide and the catalogue are current.

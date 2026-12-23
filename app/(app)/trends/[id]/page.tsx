@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 import { loadTrendsPageData, getTrendFollowStateAction } from "@/app/trends/actions";
 import { FollowTrendButton } from "./follow-trend-button";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
@@ -10,22 +8,15 @@ import { getUserEntitlements, hasPaidPlan } from "@/lib/domain/entitlements/serv
 import { getBillingStatus } from "@/lib/domain/billing/service";
 import { AuthenticationError } from "@/lib/auth";
 import { AuthRequiredCard } from "@/components/auth-required-card";
-import { Chip } from "@/components/garderobe";
+import { PageHeader, StatBlock, Tag } from "@/components/garderobe";
+import { PageFrame, PageSection } from "@/components/garderobe/templates";
 import { PaywallGate } from "@/components/garderobe/account/paywall-gate";
+import { trendPhaseLabel } from "@/components/trend-labels";
 
-const PHASE_LABEL: Record<string, string> = {
-  candidate: "just arriving",
-  emerging: "rising",
-  confirmed: "peaking",
-  dominant: "peaking",
-  cooling: "fading",
-  flat: "over"
-};
-
-/** 2b — a trend, how covered you already are, and what's missing. */
+/** 2b: a trend, how covered you already are, and what's missing. */
 export default async function TrendDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   try {
-    const { id } = await params;
     const { trendMatches } = await loadTrendsPageData();
     const entry = trendMatches.find((item) => item.signal.id === id);
 
@@ -61,24 +52,30 @@ export default async function TrendDetailPage({ params }: { params: Promise<{ id
           })
         : 0;
 
+    const phase = trendPhaseLabel(signal.trend_status);
+    const coverage =
+      match.match_type === "exact_match"
+        ? "you already own this"
+        : match.match_type === "missing_piece"
+          ? `adding ${category} unlocks ${unlockCount} look${unlockCount === 1 ? "" : "s"}`
+          : "close to pieces you already own";
+
     return (
-      <div className="mx-auto max-w-[560px] px-5 py-6 pb-16">
-        <Link href="/trends" className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]">
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          trends
-        </Link>
+      <PageFrame width="reading">
+        <PageHeader
+          title={(signal.canonical_label || signal.label).toLowerCase()}
+          back={{ href: "/trends", label: "trends" }}
+        />
+        {phase || signal.region ? (
+          <div className="flex flex-wrap gap-s8 pt-s14">
+            {phase ? <Tag tone="strong">{phase}</Tag> : null}
+            {signal.region ? <Tag>{signal.region}</Tag> : null}
+          </div>
+        ) : null}
 
-        <h1 className="pt-4 text-[30px] font-light leading-[1.05] text-[var(--ink)]">
-          {signal.canonical_label || signal.label}
-        </h1>
-        <div className="mt-3 flex flex-wrap gap-[7px]">
-          {signal.trend_status ? (
-            <Chip variant="selected">{PHASE_LABEL[signal.trend_status] ?? signal.trend_status}</Chip>
-          ) : null}
-          {signal.region ? <Chip variant="available">{signal.region}</Chip> : null}
+        <div className="py-s32">
+          <FollowTrendButton trendSignalId={signal.id ?? id} initiallyFollowed={isFollowed} />
         </div>
-
-        <FollowTrendButton trendSignalId={signal.id ?? id} initiallyFollowed={isFollowed} />
 
         <PaywallGate
           unlocked={hasPaidPlan(entitlements)}
@@ -86,31 +83,19 @@ export default async function TrendDetailPage({ params }: { params: Promise<{ id
           teaserLabel="see how covered you are for this trend"
           upgradeUrl={getBillingStatus().upgradeUrl}
         >
-          <section className="mt-8 border-t border-[rgba(30,26,23,.14)] pt-6">
-            <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-              how covered you are
-            </p>
-            <p className="text-[26px] font-light leading-[1.2] text-[var(--ink)]">
-              {Math.round(match.score * 100)}% match
-            </p>
-            <p className="pt-2 text-[12.5px] text-[var(--slate)]">
-              {match.match_type === "exact_match"
-                ? "you already own this"
-                : match.match_type === "missing_piece"
-                  ? `unlocks ${unlockCount} look${unlockCount === 1 ? "" : "s"} if you add ${category}`
-                  : "adjacent to pieces you already own"}
-            </p>
-          </section>
+          <PageSection title="how covered you are">
+            <StatBlock size="lg" value={`${Math.round(match.score * 100)}%`} label={coverage} />
+          </PageSection>
         </PaywallGate>
-      </div>
+      </PageFrame>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
         <AuthRequiredCard
-          next="/trends"
-          title="Sign in with Supabase to view this trend."
-          description="This page reads your own trend matches, so it requires an authenticated Supabase session."
+          next={`/trends/${id}`}
+          title="sign in to see this trend"
+          description="Trends are matched against your own wardrobe. Sign in and you will come straight back here."
         />
       );
     }

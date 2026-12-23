@@ -14,10 +14,7 @@
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",
-    "@imgly/background-removal": "^1.7.0",
     "@mozilla/readability": "^0.6.0",
-    "@stripe/react-stripe-js": "^6.8.2",
-    "@stripe/stripe-js": "^9.15.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.49.1",
     "@upstash/ratelimit": "^2.0.8",
@@ -25,6 +22,7 @@
     "fast-xml-parser": "^5.5.9",
     "linkedom": "^0.18.12",
     "lucide-react": "^1.7.0",
+    "maplibre-gl": "^6.23.1",
     "next": "^16.3.5",
     "openai": "^6.32.0",
     "react": "^19.0.0",

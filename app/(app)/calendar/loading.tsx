@@ -1,11 +1,5 @@
+import { PageSkeleton } from "@/components/garderobe/page-skeleton";
+
 export default function CalendarLoading() {
-  return (
-    <main className="pw-shell min-h-screen">
-      <div className="mx-auto max-w-2xl space-y-3 pt-6 text-center">
-        <div className="mx-auto h-3 w-28 animate-pulse rounded-full bg-[rgba(17,17,17,0.06)]" />
-        <div className="mx-auto h-12 w-56 animate-pulse rounded-[10px] bg-[rgba(17,17,17,0.07)]" />
-      </div>
-      <div className="mt-8 h-[28rem] animate-pulse border-t border-b border-[var(--line)] bg-transparent" />
-    </main>
-  );
+  return <PageSkeleton variant="grid" width="wide" grid="month" />;
 }

@@ -4,7 +4,7 @@ import {
   getActiveAvatarMeasurementSet,
   getAvatarProfile
 } from "@/lib/domain/avatar/service";
-import { AuthRequiredCard } from "@/components/auth-required-card";
+import { SignedOutState } from "@/components/garderobe";
 import { AvatarStyler } from "@/components/avatar-styler";
 import {
   generateAvatarPhotoAction,
@@ -22,7 +22,7 @@ export default async function ClosetAvatarPage() {
     ]);
 
     return (
-      <div className="flex flex-col gap-6 px-4 py-6 md:px-0">
+      <div className="flex flex-col gap-s20">
         <AvatarStyler
           garments={garments}
           initialAvatarUrl={avatarProfile?.avatar_url ?? null}
@@ -37,13 +37,7 @@ export default async function ClosetAvatarPage() {
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
-      return (
-        <AuthRequiredCard
-          next="/wardrobe/avatar"
-          title="Sign in with Supabase to use the wardrobe workspace."
-          description="This page reads and writes user-owned tables protected by RLS, so it requires an authenticated Supabase session."
-        />
-      );
+      return <SignedOutState next="/wardrobe/avatar" />;
     }
     throw error;
   }

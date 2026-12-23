@@ -16,6 +16,14 @@ const nextConfig: NextConfig = {
     "/api/mobile/billing/verify-purchase": ["./lib/domain/billing/apple-certs/**"]
   },
   experimental: {
+    // Vercel rejects any request to a function above 4.5 MB before Next.js sees
+    // it, so a higher value here would work locally and fail in production.
+    // The limit covers the whole request, so a photo has to be slightly
+    // smaller. Larger files need a direct upload to Supabase Storage, as the
+    // photo batch page does.
+    serverActions: {
+      bodySizeLimit: "4.5mb"
+    },
     // Keep recently-visited dynamic routes (e.g. /wardrobe, /outfits) warm in the
     // client Router Cache so switching tabs reuses the already-rendered payload
     // instead of re-running a server fetch each time.

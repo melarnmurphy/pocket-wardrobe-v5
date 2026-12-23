@@ -2,111 +2,110 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PillButton } from "@/components/garderobe";
+import { Field, FieldError, MoneyField, PillButton } from "@/components/garderobe";
 import { addWishlistItemAction, resolveWishlistUrlAction } from "./actions";
 
 export function AddWishlistForm() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
-  const [priceDollars, setPriceDollars] = useState("");
+  const [priceCents, setPriceCents] = useState<number | null>(null);
+  // MoneyField keeps its own text, so a new key hands it a price read from a link.
+  const [priceFieldKey, setPriceFieldKey] = useState(0);
   const [category, setCategory] = useState("");
   const [colour, setColour] = useState("");
   const [isResolving, setIsResolving] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function replacePrice(cents: number | null) {
+    setPriceCents(cents);
+    setPriceFieldKey((key) => key + 1);
+  }
+
   async function handleResolve() {
     if (!url.trim()) return;
     setIsResolving(true);
     setError(null);
     const result = await resolveWishlistUrlAction(url.trim());
+    setIsResolving(false);
     if (result.status === "error") {
       setError(result.message);
-      setIsResolving(false);
       return;
     }
     if (result.title) setTitle(result.title);
-    if (result.priceCents !== null) setPriceDollars((result.priceCents / 100).toFixed(2));
+    if (result.priceCents !== null) replacePrice(result.priceCents);
     if (result.category) setCategory(result.category);
     if (result.colour) setColour(result.colour);
-    setIsResolving(false);
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setError(null);
 
     const result = await addWishlistItemAction({
       title: title || url,
       source_url: url || null,
-      price_cents: priceDollars ? Math.round(Number.parseFloat(priceDollars) * 100) : null,
+      price_cents: priceCents,
       currency: "AUD",
       category: category || null,
       colour_family: colour || null,
       watch_price: true
     });
+    setIsSubmitting(false);
 
     if (result.status === "error") {
       setError(result.message);
-      setIsSubmitting(false);
       return;
     }
 
     setUrl("");
     setTitle("");
-    setPriceDollars("");
+    replacePrice(null);
     setCategory("");
     setColour("");
-    setIsSubmitting(false);
     router.refresh();
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-      <div className="flex gap-2">
-        <input
+    <form onSubmit={handleSubmit} className="flex flex-col gap-s20">
+      <div className="flex items-end gap-s8">
+        <Field
+          label="product link"
+          type="url"
+          inputMode="url"
+          placeholder="https://"
+          className="min-w-0 flex-1"
           value={url}
           onChange={(event) => setUrl(event.target.value)}
-          placeholder="paste a product link"
-          className="gw-mono flex-1 rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[13px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
         />
-        <button
+        <PillButton
           type="button"
+          variant="secondary"
+          size="compact"
+          fullWidth={false}
           onClick={handleResolve}
-          disabled={isResolving || !url.trim()}
-          className="rounded-[100px] border border-[rgba(30,26,23,.22)] px-4 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--ink)] disabled:opacity-50"
+          disabled={!url.trim()}
+          pending={isResolving}
+          pendingLabel="reading"
         >
-          {isResolving ? "reading…" : "paste"}
-        </button>
+          read it
+        </PillButton>
       </div>
-      <input
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        placeholder="name"
-        className="rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
+      <Field label="name" value={title} onChange={(event) => setTitle(event.target.value)} />
+      <Field label="category" optional value={category} onChange={(event) => setCategory(event.target.value)} />
+      <MoneyField
+        key={priceFieldKey}
+        label="price"
+        optional
+        defaultValueCents={priceCents}
+        onChangeCents={setPriceCents}
       />
-      <div className="flex gap-2">
-        <input
-          value={priceDollars}
-          onChange={(event) => setPriceDollars(event.target.value)}
-          type="number"
-          step="0.01"
-          min="0"
-          placeholder="price, AUD"
-          className="flex-1 rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
-        />
-        <input
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          placeholder="category"
-          className="flex-1 rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
-        />
-      </div>
-      {error ? <p className="text-[11px] text-[var(--oxblood)]">{error}</p> : null}
-      <PillButton type="submit" fullWidth={false} disabled={isSubmitting}>
-        {isSubmitting ? "saving…" : "save it"}
+      {error ? <FieldError>{error}</FieldError> : null}
+      <PillButton type="submit" size="compact" pending={isSubmitting} pendingLabel="saving">
+        save it
       </PillButton>
     </form>
   );

@@ -6,11 +6,15 @@ import { wardrobeActionState, type WardrobeActionState } from "@/lib/domain/ward
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => "/wardrobe",
-  useSearchParams: () => new URLSearchParams()
+  useSearchParams: () => currentParams
 }));
 
-afterEach(cleanup);
+let currentParams = new URLSearchParams();
+
+afterEach(() => {
+  cleanup();
+  currentParams = new URLSearchParams();
+});
 
 const noopAction = async (): Promise<WardrobeActionState> => wardrobeActionState;
 
@@ -30,15 +34,11 @@ describe("WardrobeShop product-url dead-link handling", () => {
       })
     );
 
+    currentParams = new URLSearchParams("create=1&source=product_url");
     render(
       <WardrobeShop
         garments={[]}
-        planTier="free"
         canUseFeatureLabels={false}
-        premiumUpgradeUrl={null}
-        billingCheckoutEnabled={false}
-        premiumFeatures={[]}
-        initialCreateState={{ isOpen: true, sourceMode: "product_url" }}
         createGarmentAction={noopAction}
         createPhotoDraftAction={noopAction}
         createProductUrlDraftAction={createProductUrlDraftAction}
@@ -50,7 +50,8 @@ describe("WardrobeShop product-url dead-link handling", () => {
         toggleGarmentFavouriteAction={noopAction}
         logWearAction={noopAction}
         updateGarmentAction={noopAction}
-        recentlyDeletedGarments={[]}
+        loadGarmentDetailAction={async () => ({ status: "success", data: null })}
+        loadRecentlyDeletedAction={async () => ({ status: "success", data: [] })}
         collections={[]}
         restoreGarmentAction={noopAction}
         bulkDeleteGarmentsAction={noopAction}
@@ -83,11 +84,7 @@ describe("WardrobeShop product-url dead-link handling", () => {
     render(
       <WardrobeShop
         garments={[]}
-        planTier="free"
         canUseFeatureLabels={false}
-        premiumUpgradeUrl={null}
-        billingCheckoutEnabled={false}
-        premiumFeatures={[]}
         createGarmentAction={noopAction}
         createPhotoDraftAction={noopAction}
         createProductUrlDraftAction={noopAction}
@@ -99,7 +96,8 @@ describe("WardrobeShop product-url dead-link handling", () => {
         toggleGarmentFavouriteAction={noopAction}
         logWearAction={noopAction}
         updateGarmentAction={noopAction}
-        recentlyDeletedGarments={[]}
+        loadGarmentDetailAction={async () => ({ status: "success", data: null })}
+        loadRecentlyDeletedAction={async () => ({ status: "success", data: [] })}
         collections={[]}
         restoreGarmentAction={noopAction}
         bulkDeleteGarmentsAction={noopAction}
@@ -122,11 +120,7 @@ describe("WardrobeShop product-url dead-link handling", () => {
     render(
       <WardrobeShop
         garments={[]}
-        planTier="free"
         canUseFeatureLabels={false}
-        premiumUpgradeUrl={null}
-        billingCheckoutEnabled={false}
-        premiumFeatures={[]}
         createGarmentAction={noopAction}
         createPhotoDraftAction={noopAction}
         createProductUrlDraftAction={noopAction}
@@ -138,7 +132,8 @@ describe("WardrobeShop product-url dead-link handling", () => {
         toggleGarmentFavouriteAction={noopAction}
         logWearAction={noopAction}
         updateGarmentAction={noopAction}
-        recentlyDeletedGarments={[]}
+        loadGarmentDetailAction={async () => ({ status: "success", data: null })}
+        loadRecentlyDeletedAction={async () => ({ status: "success", data: [] })}
         collections={[{ id: "col-1", name: "weekend", kind: "capsule", garmentIds: [] }]}
         restoreGarmentAction={noopAction}
         bulkDeleteGarmentsAction={noopAction}

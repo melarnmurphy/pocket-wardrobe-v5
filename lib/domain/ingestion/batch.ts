@@ -1,3 +1,4 @@
+import { signStoragePaths } from "@/lib/domain/wardrobe/signed-urls";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -216,23 +217,25 @@ export async function getPhotoBatch(batchId: string): Promise<PhotoBatch | null>
     .eq("status", "failed")
     .order("created_at");
 
-  const failedItems = await Promise.all(((failedRows ?? []) as Array<{
+  const failedPhotos = ((failedRows ?? []) as Array<{
     id: string;
     error_message: string | null;
     input_payload_json: Record<string, unknown> | null;
-  }>).map(async (row) => {
-    const payload = (row.input_payload_json ?? {}) as { file_name?: string; storage_path?: string };
-    let previewUrl: string | null = null;
-    if (payload.storage_path) {
-      const signed = await supabase.storage.from("garment-originals").createSignedUrl(payload.storage_path, 10 * 60);
-      previewUrl = signed.data?.signedUrl ?? null;
-    }
-    return {
-      id: row.id,
-      file_name: payload.file_name ?? "photo upload",
-      error_message: row.error_message,
-      preview_url: previewUrl
-    };
+  }>).map((row) => ({
+    row,
+    payload: (row.input_payload_json ?? {}) as { file_name?: string; storage_path?: string }
+  }));
+  const previewUrls = await signStoragePaths(
+    supabase,
+    user.id,
+    "garment-originals",
+    failedPhotos.flatMap(({ payload }) => (payload.storage_path ? [payload.storage_path] : []))
+  );
+  const failedItems = failedPhotos.map(({ row, payload }) => ({
+    id: row.id,
+    file_name: payload.file_name ?? "photo upload",
+    error_message: row.error_message,
+    preview_url: payload.storage_path ? previewUrls.get(payload.storage_path) ?? null : null
   }));
 
   return batchSchema.parse({ ...(data as Record<string, unknown>), failed_items: failedItems });

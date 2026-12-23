@@ -1,45 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useActionState } from "react";
 import { useRouter } from "next/navigation";
-import type { WardrobeActionState } from "@/lib/domain/wardrobe/action-state";
-import { PillButton } from "@/components/garderobe/pill-button";
-import { BottomSheet, SheetAction } from "@/components/garderobe/bottom-sheet";
-import { DisposalSheet } from "./disposal-sheet";
-import { RecutSheet } from "./recut-sheet";
-import { WearCorrectionSheet } from "./wear-correction-sheet";
-import { PickerSheet } from "./picker-sheet";
-import { MergeDialog } from "./merge-dialog";
-import { SeasonalStorageDialog } from "./seasonal-storage-dialog";
+import { useState } from "react";
+import { FieldError } from "@/components/garderobe/field";
+import { HairlineListRow } from "@/components/garderobe/hairline-list-row";
+import { PillButton, TextLink } from "@/components/garderobe/pill-button";
+import { DisposalSheet } from "@/components/garderobe/wardrobe/disposal-sheet";
+import { PickerSheet } from "@/components/garderobe/wardrobe/picker-sheet";
+import { RecutSheet } from "@/components/garderobe/wardrobe/recut-sheet";
+import { SeasonalStorageDialog } from "@/components/garderobe/wardrobe/seasonal-storage-dialog";
+import { WearCorrectionSheet } from "@/components/garderobe/wardrobe/wear-correction-sheet";
+import { formatWearDate } from "@/components/wardrobe/recent-wears";
+import type { WardrobeAction } from "@/components/wardrobe/types";
+import { useWardrobeAction } from "@/components/wardrobe/use-wardrobe-action";
 
-type ActionFn = (state: WardrobeActionState, formData: FormData) => Promise<WardrobeActionState>;
+// The page of a piece is rendered on the server. Each control here is the small part of it
+// that opens a sheet, so the rest of the page sends no code to the browser.
 
-// This file is the piece-detail page's client island: the page itself is a
-// server component (see app/wardrobe/[id]/page.tsx), so anything here that
-// needs to open/close a sheet — recutting the photo, disposing of a piece
-// with a reason, or correcting a logged wear — is composed the same way
-// ArchiveControl already is: a small "use client" wrapper that owns its own
-// open state and receives the server actions as props.
-
-type RecutControlProps = {
-  garmentId: string;
-  addImageAction: ActionFn;
-};
-
-/** 18d / w6c — trigger for RecutSheet: "recut the photo". */
-export function RecutControl({ garmentId, addImageAction }: RecutControlProps) {
+/** Opens the sheet that replaces the piece's photo. */
+export function RecutControl({ garmentId, addImageAction }: { garmentId: string; addImageAction: WardrobeAction }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-[12.5px] text-[var(--oxblood)] underline"
-      >
-        recut the photo
-      </button>
+      <TextLink type="button" className="h-11!" onClick={() => setOpen(true)}>
+        replace the photo
+      </TextLink>
       <RecutSheet
         open={open}
         garmentId={garmentId}
@@ -50,24 +36,23 @@ export function RecutControl({ garmentId, addImageAction }: RecutControlProps) {
   );
 }
 
-type DisposalControlProps = {
+/** Asks what happened to the piece before it is archived, so that the reason is kept. */
+export function DisposalControl({
+  garmentId,
+  pieceName,
+  archiveAction,
+  undoAction
+}: {
   garmentId: string;
   pieceName: string;
-  archiveAction: ActionFn;
+  archiveAction: WardrobeAction;
   undoAction: (garmentId: string) => Promise<void>;
-};
-
-/**
- * 18a / w6c — trigger for DisposalSheet: "let it go", capturing a reason
- * before archiving. Replaces the plain ArchiveControl submit button on the
- * piece-detail page so the "what happened to it?" reason is recorded.
- */
-export function DisposalControl({ garmentId, pieceName, archiveAction, undoAction }: DisposalControlProps) {
+}) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <PillButton type="button" variant="secondary" onClick={() => setOpen(true)}>
+      <PillButton type="button" size="compact" variant="secondary" onClick={() => setOpen(true)}>
         let it go
       </PillButton>
       <DisposalSheet
@@ -82,116 +67,96 @@ export function DisposalControl({ garmentId, pieceName, archiveAction, undoActio
   );
 }
 
-type SeasonalStorageControlProps = {
-  garmentId: string;
-  pieceName: string;
-  stored: boolean;
-  setSeasonalStorageAction: ActionFn;
-};
-
-const idleSeasonalStorageState: WardrobeActionState = { status: "idle", message: null };
-
-/**
- * Retire / store for the season — designed here (see the plan's ambiguity
- * note): storing asks one confirming question via SeasonalStorageDialog;
- * un-storing is a single reversing tap with no dialog, since it only ever
- * restores the default state.
- */
+/** Puts a piece away for the season. Bringing it back needs no question, because nothing is lost. */
 export function SeasonalStorageControl({
   garmentId,
   pieceName,
   stored,
   setSeasonalStorageAction
-}: SeasonalStorageControlProps) {
+}: {
+  garmentId: string;
+  pieceName: string;
+  stored: boolean;
+  setSeasonalStorageAction: WardrobeAction;
+}) {
   const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(setSeasonalStorageAction, idleSeasonalStorageState);
   const router = useRouter();
-
-  useEffect(() => {
-    if (state.status === "success") {
-      router.refresh();
-    }
-  }, [state, router]);
-
-  if (stored) {
-    return (
-      <form action={formAction}>
-        <input type="hidden" name="garment_id" value={garmentId} />
-        <input type="hidden" name="stored" value="false" />
-        <PillButton type="submit" variant="secondary">
-          bring it back
-        </PillButton>
-        {state.status === "error" ? (
-          <p className="pt-1 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-        ) : null}
-      </form>
-    );
-  }
+  const { run, isPending, error } = useWardrobeAction(setSeasonalStorageAction, (result) => {
+    setOpen(false);
+    if (result.status === "success") router.refresh();
+  });
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-[12.5px] text-[var(--oxblood)] underline"
-      >
-        store for the season
-      </button>
+      {stored ? (
+        <PillButton
+          type="button"
+          size="compact"
+          variant="secondary"
+          fullWidth={false}
+          pending={isPending}
+          onClick={() => run({ garment_id: garmentId, stored: "false" })}
+        >
+          bring it back
+        </PillButton>
+      ) : (
+        <TextLink type="button" className="h-11!" onClick={() => setOpen(true)}>
+          store for the season
+        </TextLink>
+      )}
       <SeasonalStorageDialog
         open={open}
         pieceName={pieceName}
+        pending={isPending}
         onClose={() => setOpen(false)}
-        onConfirm={() => {
-          setOpen(false);
-          const formData = new FormData();
-          formData.set("garment_id", garmentId);
-          formData.set("stored", "true");
-          formAction(formData);
-        }}
+        onConfirm={() => run({ garment_id: garmentId, stored: "true" })}
       />
-      {state.status === "error" ? (
-        <p className="pt-1 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-      ) : null}
+      {error ? <FieldError>{error}</FieldError> : null}
     </>
   );
 }
 
-type WearHistoryEvent = {
-  id: string;
-  worn_at: string;
-  occasion?: string | null;
-};
+type WearHistoryEvent = { id: string; worn_at: string; occasion?: string | null };
 
-type WearHistorySectionProps = {
+/** The recent wears of a piece, each of which can be corrected or removed. */
+export function WearHistorySection({
+  wearEvents,
+  updateAction,
+  deleteAction
+}: {
   wearEvents: WearHistoryEvent[];
-  updateAction: ActionFn;
-  deleteAction: ActionFn;
-};
-
-/** 18a / w6b — recent wears, each opening WearCorrectionSheet to fix or remove it. */
-export function WearHistorySection({ wearEvents, updateAction, deleteAction }: WearHistorySectionProps) {
+  updateAction: WardrobeAction;
+  deleteAction: WardrobeAction;
+}) {
   const [selected, setSelected] = useState<WearHistoryEvent | null>(null);
-
-  if (!wearEvents.length) return null;
+  const newestFirst = [...wearEvents].sort((a, b) => Date.parse(b.worn_at) - Date.parse(a.worn_at));
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        {wearEvents.map((event) => (
-          <button
-            key={event.id}
-            type="button"
-            onClick={() => setSelected(event)}
-            className="flex items-center justify-between rounded-[4px] border border-[rgba(30,26,23,.14)] px-3 py-2 text-left text-[12.5px] text-[var(--ink)]"
-          >
-            <span>{new Date(event.worn_at).toLocaleDateString("en-AU")}</span>
-            <span className="text-[var(--stone)]">{event.occasion ?? "—"}</span>
-          </button>
+      <ul>
+        {newestFirst.map((event, index) => (
+          <li key={event.id}>
+            <HairlineListRow
+              last={index === newestFirst.length - 1}
+              title={formatWearDate(event.worn_at)}
+              meta={event.occasion}
+              trailing={
+                <TextLink
+                  type="button"
+                  className="h-11!"
+                  aria-label={`correct the wear on ${formatWearDate(event.worn_at)}`}
+                  onClick={() => setSelected(event)}
+                >
+                  correct
+                </TextLink>
+              }
+            />
+          </li>
         ))}
-      </div>
+      </ul>
       {selected ? (
         <WearCorrectionSheet
-          open={Boolean(selected)}
+          open
           wearEventId={selected.id}
           wornAt={selected.worn_at}
           occasion={selected.occasion ?? null}
@@ -204,11 +169,10 @@ export function WearHistorySection({ wearEvents, updateAction, deleteAction }: W
   );
 }
 
-// `updateGarmentAction` replaces the whole garment row (see
-// `updateGarmentFormSchema` in app/wardrobe/actions.ts, which extends the
-// full `createGarmentFormSchema`), so any single-field edit — category,
-// colour, material — has to resend every field the page already knows about.
-// This snapshot carries exactly those fields through from the server page.
+/**
+ * Every field of a piece that its edit form sends. A save clears a field that arrives
+ * empty and always replaces the seasons, so changing one field still sends them all.
+ */
 export type GarmentFieldSnapshot = {
   garment_id: string;
   title: string | null;
@@ -227,18 +191,7 @@ export type GarmentFieldSnapshot = {
   seasonality: string[];
 };
 
-type FieldPickerControlProps = {
-  label: string;
-  field: "category" | "material" | "primary_colour_family";
-  value: string | null;
-  options: string[];
-  snapshot: GarmentFieldSnapshot;
-  updateAction: ActionFn;
-};
-
-const idlePickerState: WardrobeActionState = { status: "idle", message: null };
-
-/** 18d / w6c — trigger for PickerSheet: category, colour, and fabric all follow this pattern. */
+/** One fact about a piece that opens a list of other values. */
 export function FieldPickerControl({
   label,
   field,
@@ -246,22 +199,38 @@ export function FieldPickerControl({
   options,
   snapshot,
   updateAction
-}: FieldPickerControlProps) {
+}: {
+  label: string;
+  field: "category" | "material" | "primary_colour_family";
+  value: string | null;
+  options: string[];
+  snapshot: GarmentFieldSnapshot;
+  updateAction: WardrobeAction;
+}) {
   const [open, setOpen] = useState(false);
-  const [state, formAction] = useActionState(updateAction, idlePickerState);
   const router = useRouter();
+  const { run, isPending, error } = useWardrobeAction(updateAction, (result) => {
+    if (result.status === "success") router.refresh();
+  });
 
-  useEffect(() => {
-    if (state.status === "success") {
-      router.refresh();
-    }
-  }, [state.status, router]);
+  const choose = (next: string) => {
+    const { seasonality, ...fields } = { ...snapshot, [field]: next };
+    run({
+      ...Object.fromEntries(Object.entries(fields).map(([name, current]) => [name, String(current ?? "")])),
+      seasonality
+    });
+  };
 
   return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} className="text-left">
-        <span className="block text-[9px] uppercase tracking-[.18em] text-[var(--stone)]">{label}</span>
-        <span className="text-[12.5px] text-[var(--oxblood)] underline">{value ?? "add"}</span>
+    <div>
+      <button
+        type="button"
+        aria-busy={isPending || undefined}
+        onClick={() => setOpen(true)}
+        className={`flex min-h-11 w-full items-center justify-between gap-s20 border-b border-line py-s14 text-left text-body text-slate hover:text-ink ${isPending ? "opacity-45" : ""}`}
+      >
+        <span>{label}</span>
+        <span className="text-ink underline decoration-line-control underline-offset-4">{value ?? "add"}</span>
       </button>
       <PickerSheet
         open={open}
@@ -269,119 +238,9 @@ export function FieldPickerControl({
         options={options}
         value={value}
         onClose={() => setOpen(false)}
-        onSelect={(next) => {
-          const formData = new FormData();
-          formData.set("garment_id", snapshot.garment_id);
-          formData.set("title", snapshot.title ?? "");
-          formData.set("brand", snapshot.brand ?? "");
-          formData.set("category", field === "category" ? next : snapshot.category);
-          formData.set("subcategory", snapshot.subcategory ?? "");
-          formData.set("material", field === "material" ? next : snapshot.material ?? "");
-          formData.set("size", snapshot.size ?? "");
-          formData.set("fit", snapshot.fit ?? "");
-          formData.set("formality_level", snapshot.formality_level ?? "");
-          formData.set("purchase_currency", snapshot.purchase_currency ?? "");
-          formData.set(
-            "purchase_price",
-            snapshot.purchase_price !== null ? String(snapshot.purchase_price) : ""
-          );
-          formData.set("purchase_date", snapshot.purchase_date ?? "");
-          formData.set("retailer", snapshot.retailer ?? "");
-          formData.set(
-            "primary_colour_family",
-            field === "primary_colour_family" ? next : snapshot.primary_colour_family ?? ""
-          );
-          snapshot.seasonality.forEach((season) => formData.append("seasonality", season));
-          formAction(formData);
-        }}
+        onSelect={choose}
       />
-      {state.status === "error" ? (
-        <p className="pt-1 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-      ) : null}
-    </>
-  );
-}
-
-type MergeTarget = { id: string; title: string };
-
-type MergeControlProps = {
-  sourceGarmentId: string;
-  sourceTitle: string;
-  targets: MergeTarget[];
-  mergeAction: ActionFn;
-};
-
-const idleMergeState: WardrobeActionState = { status: "idle", message: null };
-
-/**
- * 18a / w6c — minimal "merge these two" entry point: pick another one of the
- * user's own pieces as the merge target, confirm with MergeDialog, then
- * submit mergeGarmentsAction. There's no duplicate-detection UI on this page
- * to hook into, so this is the smallest reasonable trigger rather than a
- * search/autocomplete flow.
- */
-export function MergeControl({ sourceGarmentId, sourceTitle, targets, mergeAction }: MergeControlProps) {
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [target, setTarget] = useState<MergeTarget | null>(null);
-  const [state, formAction] = useActionState(mergeAction, idleMergeState);
-  const router = useRouter();
-
-  useEffect(() => {
-    if (state.status !== "success") return;
-    setTarget(null);
-    if (state.garmentId) {
-      router.push(`/wardrobe/${state.garmentId}`);
-    } else {
-      router.refresh();
-    }
-  }, [state.status, state.garmentId, router]);
-
-  if (!targets.length) return null;
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setPickerOpen(true)}
-        className="text-[12.5px] text-[var(--oxblood)] underline"
-      >
-        merge with another piece
-      </button>
-
-      <BottomSheet open={pickerOpen} onClose={() => setPickerOpen(false)} title="merge into which piece?">
-        <div>
-          {targets.map((option, index) => (
-            <SheetAction
-              key={option.id}
-              last={index === targets.length - 1}
-              onClick={() => {
-                setPickerOpen(false);
-                setTarget(option);
-              }}
-            >
-              {option.title}
-            </SheetAction>
-          ))}
-        </div>
-      </BottomSheet>
-
-      <MergeDialog
-        open={Boolean(target)}
-        sourceTitle={sourceTitle}
-        targetTitle={target?.title ?? ""}
-        onClose={() => setTarget(null)}
-        onConfirm={() => {
-          if (!target) return;
-          const formData = new FormData();
-          formData.set("source_garment_id", sourceGarmentId);
-          formData.set("target_garment_id", target.id);
-          formAction(formData);
-        }}
-      />
-
-      {state.status === "error" ? (
-        <p className="pt-1 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-      ) : null}
-    </>
+      {error ? <FieldError>{error}</FieldError> : null}
+    </div>
   );
 }

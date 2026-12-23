@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { isBackendError, searchSuburbs, unblockUser } from "@/lib/backend";
 import { updateAccountProfile } from "@/lib/domain/account/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
@@ -50,4 +51,41 @@ export async function updateAccountProfileAction(
       message: userFacingError(error, "we couldn't update your account details. try again.")
     };
   }
+}
+
+export type SuburbSearchResult =
+  | { status: "success"; suburbs: { name: string; postcode: string }[] }
+  | { status: "error"; message: string };
+
+/** Finds the suburbs that local selling covers, for the suburb picker. */
+export async function searchSuburbsAction(query: string): Promise<SuburbSearchResult> {
+  try {
+    const suburbs = await searchSuburbs(z.string().max(120).parse(query));
+    return { status: "success", suburbs: suburbs.map(({ name, postcode }) => ({ name, postcode })) };
+  } catch (error) {
+    return {
+      status: "error",
+      message: isBackendError(error, "unauthenticated")
+        ? error.message
+        : "We could not load suburbs just now. Try again shortly."
+    };
+  }
+}
+
+export type UnblockResult = { status: "success" } | { status: "error"; message: string };
+
+export async function unblockPersonAction(userId: string): Promise<UnblockResult> {
+  try {
+    await unblockUser(userId);
+  } catch (error) {
+    return {
+      status: "error",
+      message: isBackendError(error) ? error.message : "We could not unblock that person. Try again shortly."
+    };
+  }
+
+  revalidatePath("/account");
+  revalidatePath("/local/nearby");
+  revalidatePath("/local/threads");
+  return { status: "success" };
 }

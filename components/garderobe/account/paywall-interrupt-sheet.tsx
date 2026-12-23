@@ -1,6 +1,7 @@
 "use client";
 
 import { BottomSheet } from "@/components/garderobe/bottom-sheet";
+import { PillLink } from "@/components/garderobe/pill-button";
 
 /**
  * MODALS.md §5b: the only four plus features actually drawn in the
@@ -42,16 +43,15 @@ export function PaywallInterruptSheet({ open, onClose, feature, upgradeUrl }: Pa
 
   return (
     <BottomSheet open={open} onClose={onClose} title={copy.title} description={copy.description}>
-      <div className="flex items-baseline gap-2 pb-4">
-        <span className="text-[34px] font-light leading-none text-[var(--ink)]">A$69 a year</span>
-        <span className="text-[12px] text-[var(--stone)]">or A$5.75 a month, and the wardrobe itself stays free</span>
-      </div>
-      <a
-        href={upgradeUrl ?? "/account"}
-        className="flex h-11 w-full items-center justify-center rounded-[100px] bg-[var(--oxblood)] text-[13px] text-[var(--cream)]"
-      >
+      <p className="pb-s20">
+        <span className="block text-numeral-sm text-ink">A$69 a year</span>
+        <span className="block pt-s8 text-body text-slate">
+          That is A$5.75 a month, and the wardrobe itself stays free.
+        </span>
+      </p>
+      <PillLink href={upgradeUrl ?? "/account"} size="compact">
         see plans
-      </a>
+      </PillLink>
     </BottomSheet>
   );
 }

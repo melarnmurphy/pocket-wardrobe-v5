@@ -13,17 +13,17 @@ vi.mock("@/lib/supabase/service", () => ({
 vi.mock("@/lib/auth", () => ({
   getRequiredUser: vi.fn(async () => ({ id: "11111111-1111-1111-1111-111111111111" }))
 }));
-vi.mock("@/lib/domain/local-threads/threads-service", () => ({
-  listMyThreads: vi.fn(),
-  withdrawLocalListing: vi.fn(async () => undefined)
+vi.mock("@/lib/backend", () => ({
+  listThreads: vi.fn(),
+  withdrawListing: vi.fn(async () => undefined)
 }));
 
 describe("getAccountClosureBlockers", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("counts live listings and open threads", async () => {
-    const { listMyThreads } = await import("@/lib/domain/local-threads/threads-service");
-    (listMyThreads as ReturnType<typeof vi.fn>).mockResolvedValue([
+    const { listThreads } = await import("@/lib/backend");
+    (listThreads as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: "t1", state: "open" },
       { id: "t2", state: "handover arranged" },
       { id: "t3", state: "completed" }
@@ -51,8 +51,8 @@ describe("getAccountClosureBlockers", () => {
 describe("closeUserAccount", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    const { listMyThreads } = await import("@/lib/domain/local-threads/threads-service");
-    (listMyThreads as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    const { listThreads } = await import("@/lib/backend");
+    (listThreads as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   });
 
   it("withdraws every live listing, then deletes the auth user, then signs out the browser session", async () => {
@@ -64,13 +64,25 @@ describe("closeUserAccount", () => {
     signOut.mockResolvedValue({ error: null });
 
     const { closeUserAccount } = await import("@/lib/domain/account/service");
-    const { withdrawLocalListing } = await import("@/lib/domain/local-threads/threads-service");
+    const { withdrawListing } = await import("@/lib/backend");
     await closeUserAccount();
 
-    expect(withdrawLocalListing).toHaveBeenCalledWith("l1");
-    expect(withdrawLocalListing).toHaveBeenCalledWith("l2");
+    expect(withdrawListing).toHaveBeenCalledWith("l1");
+    expect(withdrawListing).toHaveBeenCalledWith("l2");
     expect(deleteUser).toHaveBeenCalledWith("11111111-1111-1111-1111-111111111111");
     expect(signOut).toHaveBeenCalled();
+  });
+
+  it("keeps the account when a listing cannot be withdrawn", async () => {
+    const inFn = vi.fn().mockResolvedValue({ data: [{ id: "l1" }], error: null });
+    from.mockReturnValue({ select: vi.fn(() => ({ eq: vi.fn(() => ({ in: inFn })) })) });
+    const { withdrawListing } = await import("@/lib/backend");
+    (withdrawListing as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("unreachable"));
+
+    const { closeUserAccount } = await import("@/lib/domain/account/service");
+    await expect(closeUserAccount()).rejects.toThrow("unreachable");
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("throws if the auth user deletion fails", async () => {

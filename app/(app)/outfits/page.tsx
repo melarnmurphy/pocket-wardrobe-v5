@@ -1,88 +1,75 @@
 import { AuthenticationError } from "@/lib/auth";
-import { getUserEntitlements } from "@/lib/domain/entitlements/service";
 import { getAccountProfile } from "@/lib/domain/account/service";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { listSavedOutfits } from "@/lib/domain/outfits/service";
 import { listLookbookEntries } from "@/lib/domain/lookbook/service";
 import { listStyleRules } from "@/lib/domain/style-rules/service";
+import { recentOutfitGarmentIds } from "@/lib/domain/outfits/recent-wears";
 import { suggestTodayOutfit } from "@/lib/domain/outfits/today";
+import { marketTime } from "@/lib/domain/market-time";
 import { resolveWeatherProvider } from "@/lib/domain/weather/service";
 import { AuthRequiredCard } from "@/components/auth-required-card";
+import { PageFrame, PageSection } from "@/components/garderobe/templates";
 import { OutfitPlanner } from "@/components/outfit-planner";
-import { OutfitGallery } from "@/components/outfit-gallery";
+import { SavedLooks } from "@/components/outfits/saved-looks";
 
 export default async function OutfitsPage({
   searchParams
 }: {
-  searchParams: Promise<{ mode?: string; item?: string; trend?: string }>;
+  searchParams: Promise<{ pieces?: string | string[]; trend?: string }>;
 }) {
   const params = await searchParams;
 
   try {
-    const [entitlements, garments, savedOutfits, lookbookEntries, accountProfile, styleRules] =
-      await Promise.all([
-        getUserEntitlements(),
-        listWardrobeGarments(),
-        listSavedOutfits(),
-        listLookbookEntries(),
-        getAccountProfile(),
-        listStyleRules()
-      ]);
-    const defaultWeatherProvider = resolveWeatherProvider();
-    // Server-rendered snapshot boundary; this is intentionally evaluated once per request.
-    // eslint-disable-next-line react-hooks/purity
-    const nowMs = Date.now();
-    const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
-    const recentOutfitGarmentIds = savedOutfits.flatMap((outfit) => {
-      const created = outfit.created_at ? Date.parse(outfit.created_at) : 0;
-      if (Number.isNaN(created) || created < weekAgo) return [];
-      return outfit.items.map((item) => item.garment_id);
-    });
+    const [garments, savedOutfits, lookbookEntries, accountProfile, styleRules] = await Promise.all([
+      listWardrobeGarments(),
+      listSavedOutfits(),
+      listLookbookEntries(),
+      getAccountProfile(),
+      listStyleRules()
+    ]);
+    const now = new Date();
     const todayOutfit = suggestTodayOutfit({
       garments,
       styleRules,
-      recentOutfitGarmentIds,
-      nowMs
+      recentOutfitGarmentIds: recentOutfitGarmentIds(savedOutfits, now.getTime()),
+      nowMs: now.getTime()
     });
 
     return (
-      <main className="pw-shell flex min-h-screen flex-col gap-8">
+      <PageFrame>
         <OutfitPlanner
-          garmentCount={garments.length}
-          planTier={entitlements.plan_tier}
-          defaultWeatherProvider={defaultWeatherProvider}
+          // A new request from the address starts the planner again, so its panel opens.
+          key={`${params.pieces ?? ""}:${params.trend ?? ""}`}
+          todayIso={marketTime(now).dateIso}
+          defaultWeatherProvider={resolveWeatherProvider()}
           wardrobeItems={garments}
           lookbookEntries={lookbookEntries}
           savedOutfits={savedOutfits}
           preferredLocation={accountProfile.preferred_location}
-          focusGarmentId={params.item ?? null}
+          chosenPieces={params.pieces?.toString() ?? null}
           trendSignalId={params.trend ?? null}
           todayOutfit={todayOutfit}
         />
-
-        <section className="pw-editorial-frame p-5 md:p-6">
-          <div className="mb-5 flex items-end justify-between gap-4">
-            <div>
-              <p className="pw-kicker">Saved Outfits</p>
-              <p className="mt-3 text-3xl font-semibold tracking-[-0.07em]">
-                Archived looks from your generator.
-              </p>
-            </div>
-            <span className="text-sm text-[var(--muted)]">
-              {savedOutfits.length} saved
-            </span>
-          </div>
-          <OutfitGallery outfits={savedOutfits} />
-        </section>
-      </main>
+        <PageSection
+          title="saved looks"
+          action={
+            savedOutfits.length ? (
+              <span className="text-meta text-ink-meta">{savedOutfits.length} saved</span>
+            ) : undefined
+          }
+        >
+          <SavedLooks besidePlanner outfits={savedOutfits} />
+        </PageSection>
+      </PageFrame>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
         <AuthRequiredCard
           next="/outfits"
-          title="Sign in with Supabase to use the outfits workspace."
-          description="This page reads and writes user-owned tables protected by RLS, so it requires an authenticated Supabase session."
+          title="sign in to plan your week"
+          description="Your looks are private to you. Sign in and you will come straight back here."
         />
       );
     }

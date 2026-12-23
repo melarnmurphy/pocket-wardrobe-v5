@@ -4,7 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { getRequiredUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { listMyThreads, withdrawLocalListing } from "@/lib/domain/local-threads/threads-service";
+import { listThreads, withdrawListing } from "@/lib/backend";
 import type { ServiceContext } from "@/lib/domain/service-context";
 
 const accountProfileSchema = z.object({
@@ -236,7 +236,7 @@ export async function getAccountClosureBlockers(): Promise<{
 
   const listings = (data ?? []) as { id: string }[];
 
-  const threads = await listMyThreads();
+  const threads = await listThreads();
   const openThreadCount = threads.filter((thread) =>
     (OPEN_THREAD_STATES as readonly string[]).includes(thread.state)
   ).length;
@@ -313,8 +313,9 @@ export async function getLatestDataExportRequest(): Promise<{
 
 /**
  * Withdraws every live listing (so they stop appearing in the nearby feed
- * before the account disappears out from under them), then deletes the
- * auth user. Every user-owned table in this schema is
+ * before the account disappears out from under them). A withdrawal that
+ * fails stops the closure, so buyers are never left with a dead thread. It
+ * then deletes the auth user. Every user-owned table in this schema is
  * `references auth.users(id) on delete cascade`, so this one delete is
  * enough to remove the rest: garments, threads, messages, handovers,
  * profile, entitlements, everything. Also signs the browser's own session
@@ -326,7 +327,7 @@ export async function closeUserAccount(): Promise<void> {
   const blockers = await getAccountClosureBlockers();
 
   for (const listingId of blockers.liveListingIds) {
-    await withdrawLocalListing(listingId);
+    await withdrawListing(listingId);
   }
 
   const serviceClient = createServiceClient();

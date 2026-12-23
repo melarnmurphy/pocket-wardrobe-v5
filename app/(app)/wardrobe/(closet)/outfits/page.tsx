@@ -1,25 +1,32 @@
 import { AuthenticationError } from "@/lib/auth";
 import { listSavedOutfits } from "@/lib/domain/outfits/service";
-import { AuthRequiredCard } from "@/components/auth-required-card";
-import { OutfitGallery } from "@/components/outfit-gallery";
+import { PageHeader, PillLink, SignedOutState } from "@/components/garderobe";
+import { SavedLooks } from "@/components/outfits/saved-looks";
 
 export default async function ClosetOutfitsPage() {
   try {
     const savedOutfits = await listSavedOutfits();
     return (
-      <div className="flex flex-col gap-6 px-4 py-6 md:px-0">
-        <OutfitGallery outfits={savedOutfits} />
-      </div>
+      <>
+        <PageHeader
+          title="saved looks"
+          summary={`${savedOutfits.length} ${savedOutfits.length === 1 ? "look" : "looks"}`}
+          actions={
+            savedOutfits.length ? (
+              <PillLink href="/outfits" size="compact" fullWidth={false}>
+                plan the week
+              </PillLink>
+            ) : undefined
+          }
+        />
+        <div className="pt-s32">
+          <SavedLooks outfits={savedOutfits} />
+        </div>
+      </>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
-      return (
-        <AuthRequiredCard
-          next="/wardrobe/outfits"
-          title="Sign in with Supabase to use the wardrobe workspace."
-          description="This page reads and writes user-owned tables protected by RLS, so it requires an authenticated Supabase session."
-        />
-      );
+      return <SignedOutState next="/wardrobe/outfits" />;
     }
     throw error;
   }

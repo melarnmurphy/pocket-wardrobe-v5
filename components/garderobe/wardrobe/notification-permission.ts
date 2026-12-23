@@ -1,10 +1,6 @@
 /**
- * MODALS.md §3 — "notification permission", asked after the first wear log,
- * exactly once, ever, per browser, whichever way the user answers.
- *
- * These two pure helpers isolate the gating and flag-setting logic from
- * `GarmentDetailDialog` in components/wardrobe-shop.tsx so it can be unit
- * tested without rendering the whole dialog tree.
+ * Reminders are offered after the first wear is logged, once per browser, whatever the
+ * answer. These helpers hold that rule so it can be tested without the form around it.
  */
 
 const PROMPTED_FLAG = "gw.notificationPermissionPrompted";
@@ -22,7 +18,7 @@ export function shouldPromptForNotificationPermission(): boolean {
     if (window.localStorage.getItem(PROMPTED_FLAG) === "1") return false;
   } catch {
     // Treat an inaccessible localStorage (e.g. Safari with site data blocked)
-    // as "flag not set" — the conservative default is to show the dialog.
+    // as "flag not set", because the safer default is to show the dialog.
   }
 
   if (typeof window.Notification === "undefined") return false;
@@ -33,7 +29,7 @@ export function shouldPromptForNotificationPermission(): boolean {
 
 /**
  * Records that the user has been asked, so the dialog never appears again
- * in this browser — called on both "turn on" and "not now", unlike the
+ * in this browser. It is called on both "turn on" and "not now", unlike the
  * photo-library permission dialog, which only records an allow.
  */
 export function markNotificationPermissionPrompted(): void {

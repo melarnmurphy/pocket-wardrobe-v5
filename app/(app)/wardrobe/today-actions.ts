@@ -5,9 +5,12 @@ import { revalidatePath } from "next/cache";
 import { saveOutfitInputSchema, type GeneratedOutfit } from "@/lib/domain/outfits";
 import { plannedForDateFromLocal } from "@/lib/domain/outfits/appeal";
 import { saveOutfit, listSavedOutfits } from "@/lib/domain/outfits/service";
+import { recentOutfitGarmentIds } from "@/lib/domain/outfits/recent-wears";
 import { suggestTodayOutfit } from "@/lib/domain/outfits/today";
 import { listStyleRules } from "@/lib/domain/style-rules/service";
+import type { WeatherProfile } from "@/lib/domain/style-rules/knowledge/weather";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
+import { weatherProfileSchema } from "@/lib/domain/weather";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
 /**
@@ -16,9 +19,9 @@ import { userFacingError } from "@/lib/ui/user-facing-error";
  * weather feeds the suggestion instead of it always being weather-agnostic.
  */
 export async function suggestTodayOutfitWithWeatherAction(
-  weather: string
+  weather: WeatherProfile
 ): Promise<{ outfit: GeneratedOutfit } | { error: string }> {
-  const parsedWeather = z.string().trim().min(1).max(80).safeParse(weather);
+  const parsedWeather = weatherProfileSchema.safeParse(weather);
   if (!parsedWeather.success) {
     return { error: "Missing weather." };
   }
@@ -31,17 +34,11 @@ export async function suggestTodayOutfitWithWeatherAction(
     ]);
 
     const nowMs = Date.now();
-    const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
-    const recentOutfitGarmentIds = savedOutfits.flatMap((outfit) => {
-      const created = outfit.created_at ? Date.parse(outfit.created_at) : 0;
-      if (Number.isNaN(created) || created < weekAgo) return [];
-      return outfit.items.map((item) => item.garment_id);
-    });
 
     const outfit = suggestTodayOutfit({
       garments,
       styleRules,
-      recentOutfitGarmentIds,
+      recentOutfitGarmentIds: recentOutfitGarmentIds(savedOutfits, nowMs),
       nowMs,
       weather: parsedWeather.data
     });

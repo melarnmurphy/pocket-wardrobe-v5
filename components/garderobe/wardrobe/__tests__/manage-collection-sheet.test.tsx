@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup, within } from "@testing-library/react";
 import { ManageCollectionSheet } from "@/components/garderobe/wardrobe/manage-collection-sheet";
 
 // This project's vitest config does not enable `test.globals`, so
@@ -9,6 +9,12 @@ import { ManageCollectionSheet } from "@/components/garderobe/wardrobe/manage-co
 // the two renders below both stay mounted in the shared jsdom document and
 // "delete collection" resolves to more than one match in the second test.
 afterEach(cleanup);
+
+/** The sheet's own row has the same words, so the button is looked up inside the question. */
+async function findConfirmButton() {
+  const question = await screen.findByRole("dialog", { name: /^delete / });
+  return within(question).getByRole("button", { name: "delete collection" });
+}
 
 describe("ManageCollectionSheet", () => {
   it("submits the edited name on save", async () => {
@@ -57,7 +63,7 @@ describe("ManageCollectionSheet", () => {
     );
 
     fireEvent.click(screen.getByText("delete collection"));
-    fireEvent.click(await screen.findByText("delete collection", { selector: "button" }));
+    fireEvent.click(await findConfirmButton());
 
     await waitFor(() => expect(deleteAction).toHaveBeenCalled());
     const [, formData] = deleteAction.mock.calls[0] as [unknown, FormData];
@@ -85,7 +91,7 @@ describe("ManageCollectionSheet", () => {
     );
 
     fireEvent.click(screen.getByText("delete collection"));
-    fireEvent.click(await screen.findByText("delete collection", { selector: "button" }));
+    fireEvent.click(await findConfirmButton());
 
     await waitFor(() => expect(deleteAction).toHaveBeenCalled());
     expect(await screen.findByText("Unable to delete the collection.")).toBeInTheDocument();
@@ -124,11 +130,11 @@ describe("ManageCollectionSheet", () => {
     // First attempt: opens the confirm dialog, confirms, fails, and the
     // dialog should close again to reveal the sheet's inline error.
     fireEvent.click(screen.getByText("delete collection"));
-    fireEvent.click(await screen.findByText("delete collection", { selector: "button" }));
+    fireEvent.click(await findConfirmButton());
 
     await waitFor(() => expect(deleteAction).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(screen.queryByText("delete collection", { selector: "button" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("dialog", { name: /^delete / })).not.toBeInTheDocument()
     );
     expect(await screen.findByText("Unable to delete the collection.")).toBeInTheDocument();
 
@@ -136,11 +142,11 @@ describe("ManageCollectionSheet", () => {
     // though this also resolves to `status: "error"`, the dialog must
     // close again rather than sticking open from the reopen.
     fireEvent.click(screen.getByText("delete collection"));
-    fireEvent.click(await screen.findByText("delete collection", { selector: "button" }));
+    fireEvent.click(await findConfirmButton());
 
     await waitFor(() => expect(deleteAction).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByText("delete collection", { selector: "button" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("dialog", { name: /^delete / })).not.toBeInTheDocument()
     );
     expect(await screen.findByText("Unable to delete the collection. Try again.")).toBeInTheDocument();
     expect(onDeleted).not.toHaveBeenCalled();

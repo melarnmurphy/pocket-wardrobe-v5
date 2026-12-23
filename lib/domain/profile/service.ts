@@ -4,17 +4,15 @@ import { createClient } from "@/lib/supabase/server";
 import { getRequiredUser } from "@/lib/auth";
 import type { ServiceContext } from "@/lib/domain/service-context";
 import {
+  localNameSchema,
   localPrivacySchema,
   profileSchema,
   sizesSchema,
-  updateProfileSchema,
   type LocalPrivacyInput,
   type Profile,
   type PublicProfilePreview,
-  type SizesInput,
-  type UpdateProfileInput
+  type SizesInput
 } from "@/lib/domain/profile";
-import { resolveSuburbCentroid } from "@/lib/domain/local-threads/adelaide-suburbs";
 import type { TablesInsert, TablesUpdate } from "@/types/database";
 
 type ProfileInsert = TablesInsert<"profiles">;
@@ -56,30 +54,27 @@ export const getOrCreateProfile = cache(async (ctx?: ServiceContext): Promise<Pr
   return profileSchema.parse(created);
 });
 
-export async function updateProfile(input: UpdateProfileInput, ctx?: ServiceContext): Promise<Profile> {
+async function updateOwnRow(update: ProfileUpdate, ctx?: ServiceContext): Promise<void> {
   await getOrCreateProfile(ctx);
   const user = ctx ? { id: ctx.userId } : await getRequiredUser();
   const supabase = ctx ? ctx.supabase : await createClient();
-  const parsed = updateProfileSchema.parse(input);
-  const centroid = resolveSuburbCentroid(parsed.suburb);
+  const { error } = await supabase.from("profiles").update(update as never).eq("user_id", user.id);
 
-  const update: ProfileUpdate = {
-    ...parsed,
-    suburb_lat: centroid?.lat ?? null,
-    suburb_lng: centroid?.lng ?? null
-  };
-  const { data, error } = await supabase
-    .from("profiles")
-    .update(update as never)
-    .eq("user_id", user.id)
-    .select(PROFILE_SELECT)
-    .single();
-
-  if (error || !data) {
-    throw new Error(error?.message ?? "Unable to update your profile.");
+  if (error) {
+    throw new Error(error.message);
   }
+}
 
-  return profileSchema.parse(data);
+export async function updateLocalName(localName: unknown, ctx?: ServiceContext): Promise<void> {
+  await updateOwnRow({ local_name: localNameSchema.parse(localName) }, ctx);
+}
+
+/**
+ * Forgets the suburb and its centre together, so neither can outlive the other.
+ * Setting a suburb belongs to the Python API (setMySuburb), which knows the centres.
+ */
+export async function clearSuburb(ctx?: ServiceContext): Promise<void> {
+  await updateOwnRow({ suburb: null, suburb_lat: null, suburb_lng: null }, ctx);
 }
 
 export async function updateSizes(input: SizesInput): Promise<Profile> {

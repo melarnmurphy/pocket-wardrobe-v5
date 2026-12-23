@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog } from "@/components/garderobe/dialog";
+import { formatAud } from "@/components/garderobe/format";
 
 type OfferDecisionDialogProps = {
   open: boolean;
@@ -11,37 +12,23 @@ type OfferDecisionDialogProps = {
   onClose: () => void;
 };
 
-/** Missing item, "decline an offer / withdraw an offer". One dialog, two directions. */
-export function OfferDecisionDialog({
-  open,
-  variant,
-  counterpartName,
-  offerCents,
-  onConfirm,
-  onClose
-}: OfferDecisionDialogProps) {
-  const amount = `A$${Math.round(offerCents / 100)}`;
-
-  if (variant === "decline") {
-    return (
-      <Dialog
-        open={open}
-        onClose={onClose}
-        title="decline this offer?"
-        description={`closes out ${counterpartName}'s ${amount} offer. they can still send another one.`}
-        confirmLabel="decline"
-        onConfirm={onConfirm}
-      />
-    );
-  }
+/** One dialog for both ways an offer ends without a sale. */
+export function OfferDecisionDialog({ open, variant, counterpartName, offerCents, onConfirm, onClose }: OfferDecisionDialogProps) {
+  const amount = formatAud(offerCents);
+  const declining = variant === "decline";
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="withdraw your offer?"
-      description={`removes your ${amount} offer to ${counterpartName}. you can offer again anytime.`}
-      confirmLabel="withdraw"
+      title={declining ? "decline this offer?" : "withdraw your offer?"}
+      description={
+        declining
+          ? `This closes ${counterpartName}'s offer of ${amount}. They can still send another one.`
+          : `This removes your offer of ${amount} to ${counterpartName}. You can offer again at any time.`
+      }
+      cancelLabel="keep it open"
+      confirmLabel={declining ? "decline" : "withdraw"}
       onConfirm={onConfirm}
     />
   );

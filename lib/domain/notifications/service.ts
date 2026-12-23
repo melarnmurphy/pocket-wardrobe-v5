@@ -89,8 +89,8 @@ export async function markAllNotificationsRead(ctx?: ServiceContext): Promise<vo
 
 /**
  * Server-to-server write, called from wherever a real trigger happens (so
- * far: a new local-threads message and an offer made/received — see
- * lib/domain/local-threads/threads-service.ts). Deliberately not exposed as
+ * far: cron reminders and ingestion results. Marketplace events are written by
+ * the database functions instead). Deliberately not exposed as
  * a user-callable action.
  *
  * Uses the service-role client rather than the per-request cookie client:

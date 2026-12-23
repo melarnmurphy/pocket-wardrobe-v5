@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense, use } from "react";
 import type { SidebarCounts } from "@/lib/domain/sidebar/service";
 
 const PRIMARY_ITEMS = [
@@ -15,7 +16,7 @@ const PRIMARY_ITEMS = [
 ] as const;
 
 const LOCAL_ITEMS = [
-  { label: "resale", href: "/local/nearby", countKey: "nearby" },
+  { label: "resale", href: "/local/nearby", countKey: null },
   { label: "handovers", href: "/local/threads", countKey: "handovers" }
 ] as const;
 
@@ -31,15 +32,34 @@ function isActive(pathname: string, href: string, label: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+type CountKey = keyof SidebarCounts;
+
+/** Resolves to null when the counts could not be read, which hides them. */
+export type SidebarCountsPromise = Promise<SidebarCounts | null>;
+
+function Count({ counts, countKey }: { counts: SidebarCountsPromise; countKey: CountKey }) {
+  const count = use(counts)?.[countKey];
+  if (count === undefined) return null;
+  const needsAttention = count > 0 && (countKey === "letGo" || countKey === "handovers");
+
+  return (
+    <span className="text-[11px]" style={{ color: needsAttention ? "var(--oxblood)" : "var(--stone)" }}>
+      {count}
+    </span>
+  );
+}
+
 function Row({
   label,
   href,
-  count,
+  counts,
+  countKey,
   onNavigate
 }: {
   label: string;
   href: string;
-  count: number | null;
+  counts: SidebarCountsPromise;
+  countKey: CountKey | null;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -57,19 +77,17 @@ function Row({
       }}
     >
       <span>{label}</span>
-      {count !== null ? (
-        <span
-          className="text-[11px]"
-          style={{ color: count > 0 && (label === "let go" || label === "handovers") ? "var(--oxblood)" : "var(--stone)" }}
-        >
-          {count}
-        </span>
+      {countKey ? (
+        <Suspense fallback={null}>
+          <Count counts={counts} countKey={countKey} />
+        </Suspense>
       ) : null}
     </Link>
   );
 }
 
-export function SidebarNav({ counts, onNavigate }: { counts: SidebarCounts; onNavigate?: () => void }) {
+/** The links render at once, and only the numbers beside them stream in. */
+export function SidebarNav({ counts, onNavigate }: { counts: SidebarCountsPromise; onNavigate?: () => void }) {
   return (
     <>
       <div className="flex flex-col gap-[2px] px-3 pt-7">
@@ -78,7 +96,8 @@ export function SidebarNav({ counts, onNavigate }: { counts: SidebarCounts; onNa
             key={item.label}
             label={item.label}
             href={item.href}
-            count={item.countKey ? counts[item.countKey] : null}
+            counts={counts}
+            countKey={item.countKey}
             onNavigate={onNavigate}
           />
         ))}
@@ -92,7 +111,8 @@ export function SidebarNav({ counts, onNavigate }: { counts: SidebarCounts; onNa
             key={item.label}
             label={item.label}
             href={item.href}
-            count={item.countKey ? counts[item.countKey] : null}
+            counts={counts}
+            countKey={item.countKey}
             onNavigate={onNavigate}
           />
         ))}

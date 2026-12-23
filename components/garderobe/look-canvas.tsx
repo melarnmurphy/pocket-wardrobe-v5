@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { FieldError } from "./field";
 import { PillButton } from "./pill-button";
 
 type CanvasPiece = {
@@ -18,14 +19,15 @@ type LookCanvasProps = {
   pieces: CanvasPiece[];
   onSave: (
     placements: { garment_id: string; x: number; y: number; z: number; scale: number; rotation: number }[]
-  ) => Promise<void>;
+  ) => Promise<{ status: "success" } | { status: "error"; message: string }>;
 };
 
-/** 6d / w1b — cut-outs arranged with a mouse. Position is 0–1 of the canvas box. */
+/** Cut-outs that can be dragged into place. A position runs from 0 to 1 across the canvas. */
 export function LookCanvas({ pieces: initialPieces, onSave }: LookCanvasProps) {
   const [pieces, setPieces] = useState(initialPieces);
   const [dragId, setDragId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
   function moveTo(garmentId: string, clientX: number, clientY: number) {
@@ -42,24 +44,31 @@ export function LookCanvas({ pieces: initialPieces, onSave }: LookCanvasProps) {
 
   async function handleSave() {
     setSaving(true);
-    await onSave(
-      pieces.map((piece) => ({
-        garment_id: piece.garmentId,
-        x: piece.x,
-        y: piece.y,
-        z: piece.z,
-        scale: piece.scale,
-        rotation: piece.rotation
-      }))
-    );
-    setSaving(false);
+    setError(null);
+    try {
+      const result = await onSave(
+        pieces.map((piece) => ({
+          garment_id: piece.garmentId,
+          x: piece.x,
+          y: piece.y,
+          z: piece.z,
+          scale: piece.scale,
+          rotation: piece.rotation
+        }))
+      );
+      if (result.status === "error") setError(result.message);
+    } catch {
+      setError("We couldn't save the arrangement. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div>
       <div
         ref={boxRef}
-        className="relative aspect-[.9] w-full overflow-hidden rounded-[4px] bg-[var(--paper)]"
+        className="relative aspect-[.9] w-full overflow-hidden rounded-tile bg-paper"
         onPointerMove={(event) => {
           if (dragId) moveTo(dragId, event.clientX, event.clientY);
         }}
@@ -83,23 +92,24 @@ export function LookCanvas({ pieces: initialPieces, onSave }: LookCanvasProps) {
               touchAction: "none",
               cursor: dragId === piece.garmentId ? "grabbing" : "grab"
             }}
-            className="h-16 w-14 overflow-hidden rounded-[3px] border border-[rgba(30,26,23,.11)] bg-[var(--cream)]"
+            className="h-16 w-14 overflow-hidden rounded-tile border border-line bg-cream"
           >
             {piece.previewUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={piece.previewUrl} alt={piece.category} className="h-full w-full object-contain" />
             ) : (
-              <span className="flex h-full w-full items-center justify-center text-[9px] text-[var(--stone)]">
+              <span className="flex h-full w-full items-center justify-center text-meta text-ink-meta">
                 {piece.category}
               </span>
             )}
           </button>
         ))}
       </div>
-      <div className="pt-3">
-        <PillButton fullWidth={false} onClick={handleSave} disabled={saving}>
-          {saving ? "saving…" : "save arrangement"}
+      <div className="flex flex-col items-start gap-s14 pt-s14">
+        <PillButton type="button" fullWidth={false} onClick={handleSave} pending={saving} pendingLabel="saving">
+          save arrangement
         </PillButton>
+        {error ? <FieldError>{error}</FieldError> : null}
       </div>
     </div>
   );

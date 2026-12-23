@@ -1,445 +1,24 @@
-import type { OutfitItemRole } from "@/lib/domain/outfits";
-import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
+import type { GeneratedOutfit, OutfitGarmentPreview, OutfitItemRole } from "@/lib/domain/outfits";
+import { missingRoles, placeChosenPieces, type PlacedPiece } from "@/lib/domain/outfits/composition";
+import { isFormalwear, readDay, type DayInput } from "@/lib/domain/outfits/day-context";
+import { containsCategoryPattern, garmentMatchesCategoryValue } from "@/lib/domain/outfits/garment-signals";
+import { explainLook } from "@/lib/domain/outfits/look-reasons";
+import { rankingDelta, recencyPenalty } from "@/lib/domain/outfits/ranking";
+import { describeGarmentText, garmentRole, isLayeringGarment } from "@/lib/domain/outfits/roles";
+import { expandRulesWithAttributeInference } from "@/lib/domain/style-rules/inference";
 import type { StyleRuleListItem } from "@/lib/domain/style-rules/service";
 import type { UserTrendMatchWithSignal } from "@/lib/domain/trends";
-import type {
-  GeneratedOutfit,
-  FiredRule,
-  OutfitGarmentPreview,
-  OutfitInsight
-} from "@/lib/domain/outfits";
-import { expandRulesWithAttributeInference } from "@/lib/domain/style-rules/inference";
-import { inferColourFamilyFromText } from "@/lib/domain/style-rules/knowledge/colours";
-import { valueNeglect } from "@/lib/domain/outfits/neglect";
-import { rankingDelta, recencyPenalty } from "@/lib/domain/outfits/ranking";
+import { isWearableNow } from "@/lib/domain/wardrobe/browse";
+import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
 
-const ROLE_KEYWORDS: Array<[OutfitItemRole, string[]]> = [
-  ["dress",     ["dress", "jumpsuit", "playsuit"]],
-  ["top",       ["shirt", "blouse", "top", "tee", "t-shirt", "jumper", "sweater", "turtleneck", "tank", "bodysuit", "crop"]],
-  ["bottom",    ["trouser", "jean", "skirt", "short", "chino", "legging", "pant"]],
-  ["outerwear", ["coat", "jacket", "blazer", "waistcoat", "vest", "puffer", "trench", "anorak", "mac", "cardigan", "cardi", "knitwear", "knit"]],
-  ["shoes",     ["shoe", "boot", "trainer", "sandal", "loafer", "heel", "flat", "mule", "sneaker"]],
-  ["bag",       ["bag", "handbag", "clutch", "tote", "backpack", "purse"]],
-  ["accessory", ["scarf", "belt", "hat", "cap", "glove", "sunglasses", "tie", "watch"]],
-  ["jewellery", ["necklace", "ring", "earring", "bracelet", "pendant", "chain"]],
-];
+export { collectCategoryPairFiredRules, collectColourFiredRules } from "@/lib/domain/outfits/look-reasons";
+export { categoryToRole, formatOutfitRoleLabel } from "@/lib/domain/outfits/roles";
 
-export function categoryToRole(
-  category: string,
-  subcategory?: string | null,
-  title?: string | null
-): OutfitItemRole {
-  const lower = [category, subcategory, title].filter(Boolean).join(" ").toLowerCase();
-  for (const [role, keywords] of ROLE_KEYWORDS) {
-    if (keywords.some((kw) => lower.includes(kw))) return role;
-  }
-  return "other";
-}
-
-function isLayeringGarment(
-  garment: Pick<GarmentListItem, "category" | "subcategory" | "title">
-) {
-  const haystack = [garment.category, garment.subcategory, garment.title]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  return ["cardigan", "cardi", "knitwear", "knit", "waistcoat", "vest", "blazer"].some((term) =>
-    haystack.includes(term)
-  );
-}
-
-export function formatOutfitRoleLabel(
-  garment: Pick<OutfitGarmentPreview, "role" | "category" | "title">
-) {
-  if (garment.role === "outerwear" && isLayeringGarment(garment)) {
-    return "Layer";
-  }
-
-  if (garment.role === "other") {
-    return "Piece";
-  }
-
-  return garment.role;
-}
-
-function containsCategoryPattern(text: string, pattern: string) {
-  const regex = new RegExp(`\\b${pattern.replace(/[-/ ]+/g, "[-/ ]")}\\b`, "i");
-  return regex.test(text);
-}
-
-function getGarmentCategorySignals(
-  garment: Pick<GarmentListItem, "category" | "subcategory" | "title">
-) {
-  const haystack = [garment.category, garment.subcategory, garment.title]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  const signals = new Set<string>();
-
-  if (garment.category) {
-    signals.add(garment.category.toLowerCase());
-  }
-
-  for (const [signal, patterns] of CATEGORY_SIGNAL_PATTERNS) {
-    if (patterns.some((pattern) => containsCategoryPattern(haystack, pattern))) {
-      signals.add(signal);
-    }
-  }
-
-  return signals;
-}
-
-function garmentMatchesCategoryValue(
-  garment: Pick<GarmentListItem, "category" | "subcategory" | "title">,
-  value: string
-) {
-  const normalizedValue = value.toLowerCase();
-  const signals = getGarmentCategorySignals(garment);
-
-  if (normalizedValue === "shirt" && signals.has("t-shirt")) {
-    return false;
-  }
-
-  return signals.has(normalizedValue);
-}
-
-function describeLayeringSubject(
-  garment: Pick<GarmentListItem, "fit" | "category" | "subcategory" | "title">,
-  fallback: string
-) {
-  const normalizedFallback = fallback.toLowerCase();
-  const fit = garment.fit?.toLowerCase() ?? null;
-
-  if (fit === "fitted" && normalizedFallback === "t-shirt") {
-    return "fitted t-shirt";
-  }
-
-  if (fit === "fitted" && normalizedFallback === "shirt") {
-    return "fitted shirt";
-  }
-
-  return fallback;
-}
-
-function customizeLayeringExplanation(
-  rule: Pick<RuleWithConstraint, "subject_value" | "object_value" | "explanation" | "predicate">,
-  subjectGarment: Pick<GarmentListItem, "fit" | "category" | "subcategory" | "title">
-) {
-  const base = rule.explanation || rule.predicate;
-  const subjectLabel = describeLayeringSubject(subjectGarment, rule.subject_value);
-  const replacement = `A ${subjectLabel} under a ${rule.object_value}`;
-
-  return base.replace(
-    new RegExp(`^A\\s+${rule.subject_value}\\s+under\\s+a\\s+${rule.object_value}`, "i"),
-    replacement
-  );
-}
-
-function getGarmentColourFamily(
-  garment: Pick<GarmentListItem, "primary_colour_family" | "title" | "category" | "subcategory">
-) {
-  if (garment.primary_colour_family) {
-    return garment.primary_colour_family.toLowerCase();
-  }
-
-  return inferColourFamilyFromText(
-    [garment.title, garment.subcategory, garment.category].filter(Boolean).join(" ")
-  );
-}
-
-function getGarmentColourDescriptor(
-  garment: Pick<GarmentListItem, "title" | "category" | "subcategory">
-) {
-  return [garment.title, garment.subcategory, garment.category].filter(Boolean).join(" ").toLowerCase();
-}
-
-function isNavyLikeGarment(
-  garment: Pick<
-    GarmentListItem,
-    "primary_colour_family" | "primary_colour_hex" | "title" | "category" | "subcategory"
-  >
-) {
-  if (getGarmentColourFamily(garment) !== "blue") {
-    return false;
-  }
-
-  const descriptor = getGarmentColourDescriptor(garment);
-  if (/\b(navy|midnight|marine|ink|deep blue)\b/i.test(descriptor)) {
-    return true;
-  }
-
-  const luminance = getHexRelativeLuminance(garment.primary_colour_hex);
-  return luminance !== null && luminance < 0.16;
-}
-
-function getHexRelativeLuminance(hex: string | null | undefined) {
-  const normalized = (hex ?? "").trim();
-  const match = normalized.match(/^#?([0-9a-f]{6})$/i);
-
-  if (!match) {
-    return null;
-  }
-
-  const value = match[1];
-  const channels = [0, 2, 4].map((index) => Number.parseInt(value.slice(index, index + 2), 16) / 255);
-  const linear = channels.map((channel) =>
-    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-  );
-
-  const [r, g, b] = linear;
-  return (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
-}
-
-function getDarkPairContrast(
-  left: Pick<GarmentListItem, "primary_colour_hex">,
-  right: Pick<GarmentListItem, "primary_colour_hex">
-) {
-  const leftLum = getHexRelativeLuminance(left.primary_colour_hex);
-  const rightLum = getHexRelativeLuminance(right.primary_colour_hex);
-
-  if (leftLum === null || rightLum === null) {
-    return null;
-  }
-
-  return Math.abs(leftLum - rightLum);
-}
-
-function collectDarkTonalColourRules(garments: GarmentListItem[]): FiredRule[] {
-  const firedRules: FiredRule[] = [];
-  const firedRuleKeys = new Set<string>();
-  const blackGarments = garments.filter((garment) => getGarmentColourFamily(garment) === "black");
-  const navyGarments = garments.filter((garment) => isNavyLikeGarment(garment));
-
-  for (const blackGarment of blackGarments) {
-    for (const navyGarment of navyGarments) {
-      if (blackGarment.id === navyGarment.id) {
-        continue;
-      }
-
-      const garmentIds = [blackGarment.id as string, navyGarment.id as string].sort();
-      const contrast = getDarkPairContrast(blackGarment, navyGarment);
-      const description =
-        contrast !== null && contrast < 0.03
-          ? "Navy and black are both very dark here, so the pairing needs texture or a clearer shade break to avoid reading accidental."
-          : "Navy and black read as an intentional dark-neutral pairing when the contrast is visible.";
-      const key = `${description}:${garmentIds.join(":")}`;
-
-      if (firedRuleKeys.has(key)) {
-        continue;
-      }
-
-      firedRuleKeys.add(key);
-      firedRules.push({
-        description,
-        garment_ids: garmentIds
-      });
-    }
-  }
-
-  return firedRules;
-}
-
-export function collectColourFiredRules(
-  garments: GarmentListItem[],
-  rules: StyleRuleListItem[]
-): FiredRule[] {
-  const firedRules: FiredRule[] = [];
-  const firedRuleKeys = new Set<string>();
-
-  for (const rule of rules as RuleWithConstraint[]) {
-    if (rule.constraint_type !== "soft" || rule.active === false) continue;
-    if (
-      !(
-        (rule.subject_type === "colour" || rule.subject_type === "colour_family") &&
-        (rule.object_type === "colour" || rule.object_type === "colour_family") &&
-        ["pairs_with", "grounds", "grounded_by"].includes(rule.predicate)
-      )
-    ) {
-      continue;
-    }
-
-    for (let leftIndex = 0; leftIndex < garments.length; leftIndex += 1) {
-      const leftGarment = garments[leftIndex];
-      const leftColour = getGarmentColourFamily(leftGarment);
-      if (!leftColour || leftColour !== rule.subject_value.toLowerCase()) continue;
-
-      for (let rightIndex = 0; rightIndex < garments.length; rightIndex += 1) {
-        if (leftIndex === rightIndex) continue;
-
-        const rightGarment = garments[rightIndex];
-        const rightColour = getGarmentColourFamily(rightGarment);
-        if (!rightColour || rightColour !== rule.object_value.toLowerCase()) continue;
-
-        const garmentIds = [leftGarment.id as string, rightGarment.id as string].sort();
-        const key = `${rule.explanation || rule.predicate}:${garmentIds.join(":")}`;
-        if (firedRuleKeys.has(key)) continue;
-
-        firedRuleKeys.add(key);
-        firedRules.push({
-          description: rule.explanation || rule.predicate,
-          garment_ids: garmentIds
-        });
-      }
-    }
-  }
-
-  return firedRules;
-}
-
-export function collectCategoryPairFiredRules(
-  garments: GarmentListItem[],
-  rules: StyleRuleListItem[]
-): FiredRule[] {
-  const firedRules: FiredRule[] = [];
-  const firedRuleKeys = new Set<string>();
-
-  for (const rule of rules as RuleWithConstraint[]) {
-    if (rule.constraint_type !== "soft" || rule.active === false) continue;
-    if (rule.subject_type !== "category" || rule.object_type !== "category" || rule.predicate !== "pairs_with") continue;
-
-    for (const subject of garments) {
-      if (!garmentMatchesCategoryValue(subject, rule.subject_value)) continue;
-      for (const object of garments) {
-        if (subject.id === object.id || !garmentMatchesCategoryValue(object, rule.object_value)) continue;
-        const garmentIds = [subject.id as string, object.id as string].sort();
-        const key = `${rule.explanation || rule.predicate}:${garmentIds.join(":")}`;
-        if (firedRuleKeys.has(key)) continue;
-        firedRuleKeys.add(key);
-        firedRules.push({
-          description: rule.explanation || rule.predicate,
-          garment_ids: garmentIds
-        });
-      }
-    }
-  }
-
-  return firedRules;
-}
-
-function buildOutfitInsights(params: {
-  firedRules: FiredRule[];
-  garments: GarmentListItem[];
-  ctx: ScoringContext;
-}): OutfitInsight[] {
-  const { firedRules, garments, ctx } = params;
-  const descriptions = firedRules.map((rule) => rule.description);
-  const insights: OutfitInsight[] = [];
-
-  const paletteRules = descriptions.filter((description) =>
-    /neutral anchor|triadic|analogous|contrast|pairing|stabilizes|grounds/i.test(description)
-  );
-  if (paletteRules.length) {
-    const hasNeutralAnchor = paletteRules.some((description) => /neutral anchor|grounds/i.test(description));
-    const hasTriadic = paletteRules.some((description) => /triadic/i.test(description));
-    const hasDarkTonalCaution = paletteRules.some((description) => /too close|clearer shade break|accidental/i.test(description));
-    const hasDarkTonalApproval = paletteRules.some((description) => /dark-neutral pairing|contrast is visible/i.test(description));
-
-    insights.push({
-      key: "palette",
-      title: "Palette Balance",
-      body: hasDarkTonalCaution
-        ? "This dark pairing is viable, but the navy and black are sitting very close together. It will look better when texture, sheen, or a clearer shade break makes the contrast feel intentional."
-        : hasDarkTonalApproval
-          ? "Navy and black are working here because the dark tones are still visibly distinct, so the combination reads polished instead of accidental."
-          : hasNeutralAnchor && hasTriadic
-            ? "The stronger colours are not carrying equal weight: the dark neutral is grounding the outfit, while the brighter colour pairing stays deliberate instead of loud."
-            : hasNeutralAnchor
-              ? "A dark neutral is stabilizing the stronger tones, which keeps the palette clean and intentional."
-              : "The colour relationships are supporting each other rather than competing for equal attention.",
-      tags: paletteRules
-    });
-  }
-
-  const layeringRules = descriptions.filter((description) =>
-    /layer|under a|cardigan|blazer|coat|waistcoat|knit/i.test(description)
-  );
-  if (layeringRules.length) {
-    insights.push({
-      key: "layering",
-      title: "Layering",
-      body: "The silhouette works because the base stays lean and the added layer gives the outfit shape without making it feel bulky.",
-      tags: layeringRules
-    });
-  }
-
-  const weatherRules = descriptions.filter((description) =>
-    /weather|rain|cold|warm|breeze|sun|temperature/i.test(description)
-  );
-  if (ctx.weather || weatherRules.length) {
-    insights.push({
-      key: "weather",
-      title: "Weather Fit",
-      body: weatherRules.length
-        ? "The selected pieces line up with the current weather context, so the outfit reads practical as well as styled."
-        : "The outfit is being shaped against the selected weather profile, even if no explicit weather rule fired.",
-      tags: weatherRules
-    });
-  }
-
-  const occasionRules = descriptions.filter((description) =>
-    /appropriate|occasion|dress code|formal|casual|workwear|smart/i.test(description)
-  );
-  if (ctx.occasion || ctx.dress_code || occasionRules.length) {
-    insights.push({
-      key: "occasion",
-      title: "Occasion Fit",
-      body: occasionRules.length
-        ? "The outfit aligns with the requested occasion and polish level rather than looking like a purely visual match."
-        : "The generator is still respecting the requested occasion and dress-code context.",
-      tags: occasionRules
-    });
-  }
-
-  for (const garment of garments) {
-    const neglect = valueNeglect(garment);
-    if (neglect == null || neglect < 100) continue;
-    const title = garment.title ?? garment.category;
-    const amount = Math.round(neglect);
-    const currency = garment.purchase_currency?.trim();
-    const amountLabel = currency ? `${currency} ${amount}` : `$${amount}`;
-    insights.push({
-      key: "occasion",
-      title: "Neglected value",
-      body: `${title} is costing ${amountLabel} per wear.`,
-      tags: ["cost-per-wear"]
-    });
-  }
-
-  return insights;
-}
-
-// ---------------------------------------------------------------------------
-// Rules engine types & helpers
-// ---------------------------------------------------------------------------
-
-// Internal augmented type: StyleRuleListItem's public Zod schema includes
-// constraint_type as an optional field (added by migration 005, types not yet
-// regenerated). The select in listStyleRules fetches the column explicitly, so
-// it is present on runtime objects even though TypeScript's database.ts doesn't
-// list it. The cast here is therefore safe: the field is fetched, just not
-// reflected in the generated types yet.
+// constraint_type arrived in migration 005, and the generated types do not list it yet.
 type RuleWithConstraint = StyleRuleListItem & { constraint_type?: string };
 
-const OPTIONAL_ROLES: OutfitItemRole[] = ["outerwear", "accessory", "bag", "jewellery"];
+const OPTIONAL_ROLES: OutfitItemRole[] = ["outerwear", "bag", "accessory", "jewellery"];
 const OPTIONAL_ROLE_THRESHOLD = 0.2;
-const CATEGORY_SIGNAL_PATTERNS: Array<[string, string[]]> = [
-  ["t-shirt", ["t-shirt", "tee", "longsleeve tee", "long sleeve tee"]],
-  ["shirt", ["shirt", "button-down", "button down", "oxford"]],
-  ["cardigan", ["cardigan", "cardi"]],
-  ["knitwear", ["knitwear", "knit", "jumper", "sweater", "cardigan", "cardi"]],
-  ["blazer", ["blazer"]],
-  ["waistcoat", ["waistcoat"]],
-  ["jacket", ["jacket"]],
-  ["coat", ["coat"]],
-  ["turtleneck", ["turtleneck"]],
-  ["tank", ["tank", "cami"]],
-  ["vest", ["vest"]],
-  ["bodysuit", ["bodysuit"]],
-  ["dress", ["dress"]],
-  ["denim jacket", ["denim jacket"]],
-  ["base-layer", ["base layer", "baselayer"]]
-];
 
 export type GeneratorInput = {
   mode: "plan" | "surprise" | "trend";
@@ -466,10 +45,8 @@ export type GeneratorInput = {
 };
 
 /**
- * Evaluate an already assembled look with the same structured rule engine
- * used for generated outfits. This is used by outfit decomposition and
- * imported looks: the pieces are fixed, while colour, layering, occasion,
- * weather, and other applicable rules are still inspected and explained.
+ * Explains a look that is already put together, such as one imported from a photo. The pieces
+ * are fixed, so only the rules that match them are worked out.
  */
 export function evaluateOutfitComposition(input: {
   garments: GarmentListItem[];
@@ -478,23 +55,12 @@ export function evaluateOutfitComposition(input: {
   weather?: string;
   occasion?: string;
 }): GeneratedOutfit {
-  return generateOutfit({
-    mode: "plan",
-    garments: input.garments,
-    styleRules: input.styleRules,
-    trendSignal: null,
-    dress_code: input.dress_code,
-    weather: input.weather,
-    occasion: input.occasion,
-    mustIncludeGarmentIds: input.garments.map((garment) => garment.id as string)
-  });
+  return {
+    garments: input.garments.map((garment) => toGarmentPreview(garment, garmentRole(garment))),
+    ...explainLook(input.garments, input.styleRules, input),
+    explanation: null
+  };
 }
-
-type ScoringContext = {
-  dress_code?: string | null;
-  weather?: string | null;
-  occasion?: string | null;
-};
 
 /** Remove garments blocked by hard constraint rules for the given dress code. */
 export function applyHardFilters(
@@ -507,18 +73,20 @@ export function applyHardFilters(
     r => r.constraint_type === "hard" && r.predicate === "avoid_with" && r.object_value === dress_code
   );
   if (hardAvoid.length === 0) return garments;
-  return garments.filter(g => {
-    const cat = g.category.toLowerCase();
-    return !hardAvoid.some(r => cat.includes(r.subject_value.toLowerCase()));
-  });
+  // A wardrobe files jeans under "bottoms", so the title has to be read as well as the category.
+  return garments.filter(g => !hardAvoid.some(r =>
+    g.category.toLowerCase().includes(r.subject_value.toLowerCase()) ||
+    containsCategoryPattern(describeGarmentText(g), r.subject_value)
+  ));
 }
 
 /** Score a single garment against soft rules for the given context. */
 export function scoreGarment(
   garment: GarmentListItem,
   rules: StyleRuleListItem[],
-  ctx: ScoringContext
+  ctx: DayInput
 ): number {
+  const day = readDay(ctx);
   let score = 0;
   for (const rule of rules as RuleWithConstraint[]) {
     if (rule.constraint_type !== "soft" || !rule.active) continue;
@@ -529,15 +97,11 @@ export function scoreGarment(
       rule.predicate === "layerable_with" &&
       garmentMatchesCategoryValue(garment, rule.object_value);
     if (!subjectMatch && !isLayeringObj) continue;
-    if (rule.predicate === "appropriate_for" || rule.predicate === "occasion_fit") {
-      if (subjectMatch) {
-        if (ctx.dress_code && rule.object_value === ctx.dress_code) score += rule.weight;
-        else if (ctx.occasion && rule.object_value === ctx.occasion) score += rule.weight;
-      }
-    } else if (rule.predicate === "works_in_weather") {
-      if (subjectMatch) {
-        if (ctx.weather && rule.object_value === ctx.weather) score += rule.weight;
-      }
+    const suitsDay = day.occasions.has(rule.object_value) || rule.object_value === day.weather;
+    if (["appropriate_for", "occasion_fit", "works_in_weather"].includes(rule.predicate)) {
+      if (subjectMatch && suitsDay) score += rule.weight;
+    } else if (rule.predicate === "avoid_with") {
+      if (subjectMatch && suitsDay) score -= rule.weight;
     } else if (rule.predicate === "works_in_season") {
       if (subjectMatch) score += rule.weight * 0.5;
     } else {
@@ -576,211 +140,114 @@ function toGarmentPreview(garment: GarmentListItem, role: OutfitItemRole): Outfi
   };
 }
 
-function applyMustIncludeGarments(params: {
-  mustIncludeGarmentIds?: string[];
-  eligible: GarmentListItem[];
-  selectedGarments: OutfitGarmentPreview[];
-  selectedFullGarments: GarmentListItem[];
-}) {
-  const { mustIncludeGarmentIds, eligible, selectedGarments, selectedFullGarments } = params;
-  if (!mustIncludeGarmentIds?.length) return;
+type RankedPiece = { garment: GarmentListItem; score: number; isRepeat: boolean };
 
-  const eligibleById = new Map(eligible.map((garment) => [garment.id as string, garment]));
-
-  for (const id of mustIncludeGarmentIds) {
-    const garment = eligibleById.get(id);
-    if (!garment) continue;
-
-    const role = categoryToRole(garment.category, garment.subcategory, garment.title);
-    const existingIndex = selectedGarments.findIndex((item) => item.role === role);
-    const preview = toGarmentPreview(garment, role);
-
-    if (existingIndex >= 0) {
-      if (selectedGarments[existingIndex].id === id) continue;
-      selectedGarments[existingIndex] = preview;
-      selectedFullGarments[existingIndex] = garment;
-      continue;
-    }
-
-    selectedGarments.push(preview);
-    selectedFullGarments.push(garment);
-  }
-}
-
-/** Main entry point: generate an outfit from wardrobe + rules + input. */
+/**
+ * Puts a look together from the wardrobe, the rules and the day. It is one one-piece, or one top
+ * with one bottom, plus shoes and any optional pieces that earn their place. A role that nothing
+ * suitable can fill is reported in `missing` and never filled with another kind of piece.
+ */
 export function generateOutfit(input: GeneratorInput): GeneratedOutfit {
-  const { garments, styleRules, trendSignal, dress_code, weather, occasion } = input;
-  const ctx: ScoringContext = { dress_code, weather, occasion };
+  const day: DayInput = input;
+  const { isFormal } = readDay(day);
+  const rules = expandRulesWithAttributeInference(input.styleRules);
+  // Hard filters use the original rules, because inference only adds soft ones.
+  const allowed = applyHardFilters(input.garments, input.styleRules, input.dress_code);
+  const allowedIds = new Set(allowed.map((garment) => garment.id));
 
-  const expandedRules = expandRulesWithAttributeInference(styleRules);
+  const chosenIds = input.mustIncludeGarmentIds ?? [];
+  const { placed, leftOut } = placeChosenPieces(
+    chosenIds,
+    input.garments,
+    (garment) => !allowedIds.has(garment.id)
+  );
+  const builtAround = placed.map(({ garment }) => garment.id as string);
 
-  // Hard filter (uses original styleRules — inference only adds soft rules)
-  const eligible = applyHardFilters(garments, styleRules, dress_code);
+  const candidates = allowed.filter(
+    (garment) =>
+      isWearableNow(garment) && (isFormal || !isFormalwear(garment)) && !chosenIds.includes(garment.id as string)
+  );
+  const pick = (role: OutfitItemRole) => pickPiece(role, candidates, rules, input);
 
-  // Group by role
-  const byRole = new Map<OutfitItemRole, GarmentListItem[]>();
-  for (const g of eligible) {
-    const role = categoryToRole(g.category, g.subcategory, g.title);
-    if (!byRole.has(role)) byRole.set(role, []);
-    byRole.get(role)!.push(g);
-  }
+  const look: PlacedPiece<GarmentListItem>[] = [...placed];
+  const has = (role: OutfitItemRole) => look.some((piece) => piece.role === role);
+  const fill = (role: OutfitItemRole, picked: RankedPiece | null) => {
+    if (picked && !has(role)) look.push({ garment: picked.garment, role });
+  };
 
-  const now = input.nowMs ?? Date.now();
-  const selectedGarments: OutfitGarmentPreview[] = [];
-  const selectedFullGarments: GarmentListItem[] = [];
-  const firedRules: FiredRule[] = [];
-  const excludeIds = new Set(input.excludeGarmentIds ?? []);
-  const liftUnderworn = input.liftUnderworn ?? true;
-  const trendWeight = input.trendWeight ?? 1;
+  if (!has("dress")) {
+    const top = has("top") ? null : pick("top");
+    const bottom = has("bottom") ? null : pick("bottom");
+    const onePiece = has("top") || has("bottom") ? null : pick("dress");
 
-  for (const [role, candidates] of byRole) {
-    if (candidates.length === 0) continue;
-
-    const filtered = excludeIds.size > 0
-      ? candidates.filter((g) => !excludeIds.has(g.id as string))
-      : candidates;
-    const usable = filtered.length > 0 ? filtered : candidates;
-
-    // Inclusion uses rulesScore only. RankingScore sorts after optional-role omit.
-    const scored = usable.map((g) => {
-      const rulesScore = scoreGarment(g, expandedRules, ctx);
-      let rankingScore = rulesScore + (liftUnderworn ? rankingDelta(g) : 0) - recencyPenalty(g.last_worn_at, now);
-      if (trendSignal) {
-        rankingScore = applyTrendBoost(rankingScore, g, trendSignal, trendWeight);
-      }
-      return { garment: g, rankingScore, rulesScore };
-    });
-
-    const pool =
-      OPTIONAL_ROLES.includes(role)
-        ? scored.filter(
-            (row) =>
-              row.rulesScore >= OPTIONAL_ROLE_THRESHOLD ||
-              (role === "outerwear" && isLayeringGarment(row.garment))
-          )
-        : scored;
-    if (pool.length === 0) continue;
-    pool.sort((a, b) => b.rankingScore - a.rankingScore);
-    const best = pool[0];
-
-    const g = best.garment;
-    selectedGarments.push(toGarmentPreview(g, role));
-    selectedFullGarments.push(g);
-  }
-
-  applyMustIncludeGarments({
-    mustIncludeGarmentIds: input.mustIncludeGarmentIds,
-    eligible,
-    selectedGarments,
-    selectedFullGarments
-  });
-
-  const firedRuleKeys = new Set<string>();
-
-  for (const rule of expandedRules as RuleWithConstraint[]) {
-    if (rule.constraint_type !== "soft" || rule.active === false) continue;
-    if (rule.id?.startsWith("inferred:")) continue;
-
-    if (
-      rule.subject_type === "category" &&
-      rule.predicate === "layerable_with"
-    ) {
-      const subjectGarments = selectedFullGarments.filter((garment) =>
-        garmentMatchesCategoryValue(garment, rule.subject_value)
-      );
-      const objectGarments = selectedFullGarments.filter((garment) =>
-        garmentMatchesCategoryValue(garment, rule.object_value)
-      );
-
-      for (const subjectGarment of subjectGarments) {
-        for (const objectGarment of objectGarments) {
-          if (subjectGarment.id === objectGarment.id) continue;
-
-          const garmentIds = [subjectGarment.id as string, objectGarment.id as string].sort();
-          const key = `${rule.explanation || rule.predicate}:${garmentIds.join(":")}`;
-          if (firedRuleKeys.has(key)) continue;
-
-          firedRuleKeys.add(key);
-          firedRules.push({
-            description: customizeLayeringExplanation(rule, subjectGarment),
-            garment_ids: garmentIds
-          });
-        }
-      }
-
-      continue;
+    if (onePiece && prefersOnePiece(onePiece, top, bottom)) {
+      fill("dress", onePiece);
+    } else {
+      fill("top", top);
+      fill("bottom", bottom);
     }
-
-    if (
-      rule.subject_type === "category" &&
-      (rule.predicate === "appropriate_for" || rule.predicate === "occasion_fit")
-    ) {
-      const contextValue = ctx.dress_code || ctx.occasion;
-      if (!contextValue || rule.object_value !== contextValue) continue;
-
-      for (const garment of selectedFullGarments) {
-        if (!garmentMatchesCategoryValue(garment, rule.subject_value)) continue;
-
-        const key = `${rule.explanation || rule.predicate}:${garment.id}`;
-        if (firedRuleKeys.has(key)) continue;
-
-        firedRuleKeys.add(key);
-        firedRules.push({
-          description: rule.explanation || rule.predicate,
-          garment_ids: [garment.id as string]
-        });
-      }
-
-      continue;
-    }
-
-    if (
-      rule.subject_type === "category" &&
-      rule.predicate === "works_in_weather" &&
-      ctx.weather &&
-      rule.object_value === ctx.weather
-    ) {
-      for (const garment of selectedFullGarments) {
-        if (!garmentMatchesCategoryValue(garment, rule.subject_value)) continue;
-
-        const key = `${rule.explanation || rule.predicate}:${garment.id}`;
-        if (firedRuleKeys.has(key)) continue;
-
-        firedRuleKeys.add(key);
-        firedRules.push({
-          description: rule.explanation || rule.predicate,
-          garment_ids: [garment.id as string]
-        });
-      }
-    }
-
   }
-
-  for (const colourRule of collectColourFiredRules(selectedFullGarments, expandedRules)) {
-    const key = `${colourRule.description}:${colourRule.garment_ids.join(":")}`;
-    if (firedRuleKeys.has(key)) continue;
-    firedRuleKeys.add(key);
-    firedRules.push(colourRule);
-  }
-
-  for (const categoryRule of collectCategoryPairFiredRules(selectedFullGarments, expandedRules)) {
-    const key = `${categoryRule.description}:${categoryRule.garment_ids.join(":")}`;
-    if (firedRuleKeys.has(key)) continue;
-    firedRuleKeys.add(key);
-    firedRules.push(categoryRule);
-  }
-
-  for (const tonalRule of collectDarkTonalColourRules(selectedFullGarments)) {
-    const key = `${tonalRule.description}:${tonalRule.garment_ids.join(":")}`;
-    if (firedRuleKeys.has(key)) continue;
-    firedRuleKeys.add(key);
-    firedRules.push(tonalRule);
-  }
+  fill("shoes", pick("shoes"));
+  for (const role of OPTIONAL_ROLES) fill(role, pick(role));
 
   return {
-    garments: selectedGarments,
-    firedRules,
-    insights: buildOutfitInsights({ firedRules, garments: selectedFullGarments, ctx }),
-    explanation: null
+    garments: sortForWearing(look).map(({ garment, role }) => toGarmentPreview(garment, role)),
+    ...explainLook(look.map((piece) => piece.garment), rules, day),
+    explanation: null,
+    missing: missingRoles(look),
+    ...(chosenIds.length ? { built_around: builtAround, left_out: leftOut } : {})
   };
+}
+
+/** A one-piece wins when separates are incomplete, when they would repeat, or when it scores higher. */
+function prefersOnePiece(onePiece: RankedPiece, top: RankedPiece | null, bottom: RankedPiece | null): boolean {
+  if (!top || !bottom) return true;
+  const separatesRepeat = top.isRepeat || bottom.isRepeat;
+  if (onePiece.isRepeat !== separatesRepeat) return separatesRepeat;
+  return onePiece.score > (top.score + bottom.score) / 2;
+}
+
+/** The best piece for one role, or null when nothing suits. */
+function pickPiece(
+  role: OutfitItemRole,
+  candidates: GarmentListItem[],
+  rules: StyleRuleListItem[],
+  input: GeneratorInput
+): RankedPiece | null {
+  const now = input.nowMs ?? Date.now();
+  const inRole = candidates.filter((garment) => garmentRole(garment) === role);
+  const excluded = new Set(input.excludeGarmentIds ?? []);
+  const fresh = inRole.filter((garment) => !excluded.has(garment.id as string));
+  const isRepeat = fresh.length === 0;
+
+  const ranked = (isRepeat ? inRole : fresh).flatMap((garment): RankedPiece[] => {
+    const rulesScore = scoreGarment(garment, rules, input);
+    // An optional piece has to earn its place on the rules alone, before price and wear are counted.
+    if (
+      OPTIONAL_ROLES.includes(role) &&
+      rulesScore < OPTIONAL_ROLE_THRESHOLD &&
+      !(role === "outerwear" && isLayeringGarment(garment))
+    ) {
+      return [];
+    }
+    const lift = (input.liftUnderworn ?? true) ? rankingDelta(garment) : 0;
+    const score = rulesScore + lift - recencyPenalty(garment.last_worn_at, now);
+    return [
+      {
+        garment,
+        isRepeat,
+        score: input.trendSignal
+          ? applyTrendBoost(score, garment, input.trendSignal, input.trendWeight ?? 1)
+          : score
+      }
+    ];
+  });
+
+  return ranked.sort((a, b) => b.score - a.score)[0] ?? null;
+}
+
+const WEARING_ORDER: OutfitItemRole[] = ["dress", "top", "bottom", "outerwear", "shoes", ...OPTIONAL_ROLES.slice(1), "other"];
+
+function sortForWearing(look: PlacedPiece<GarmentListItem>[]) {
+  return [...look].sort((a, b) => WEARING_ORDER.indexOf(a.role) - WEARING_ORDER.indexOf(b.role));
 }

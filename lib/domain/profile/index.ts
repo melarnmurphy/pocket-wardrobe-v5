@@ -10,11 +10,7 @@ const nullableTrimmed = (max: number) =>
     z.string().max(max).nullable()
   );
 
-export const updateProfileSchema = z.object({
-  local_name: nullableTrimmed(80),
-  suburb: nullableTrimmed(120)
-});
-export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export const localNameSchema = nullableTrimmed(80);
 
 export const sizesSchema = z.object({
   tops_size: nullableTrimmed(20),
@@ -34,11 +30,12 @@ export const localPrivacySchema = z.object({
 });
 export type LocalPrivacyInput = z.infer<typeof localPrivacySchema>;
 
-export const profileSchema = updateProfileSchema
-  .merge(sizesSchema)
+export const profileSchema = sizesSchema
   .merge(localPrivacySchema)
   .extend({
     user_id: z.string().uuid(),
+    local_name: localNameSchema,
+    suburb: nullableTrimmed(120),
     suburb_lat: z.coerce.number().nullable(),
     suburb_lng: z.coerce.number().nullable(),
     radius_km: z.number().int().min(5).max(100).default(30),

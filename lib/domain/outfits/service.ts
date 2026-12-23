@@ -85,7 +85,7 @@ export async function generateOutfitForUser(
     weather,
     occasion,
     mustIncludeGarmentIds:
-      input.mode === "trend" ? input.must_include_garment_ids : undefined,
+      input.mode === "surprise" ? undefined : input.must_include_garment_ids,
     excludeGarmentIds: options?.excludeGarmentIds,
     liftUnderworn: options?.liftUnderworn,
     trendWeight: input.mode === "trend" ? 1 : options?.trendWeight

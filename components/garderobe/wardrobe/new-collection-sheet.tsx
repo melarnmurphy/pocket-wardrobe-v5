@@ -1,52 +1,42 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
 import { BottomSheet } from "@/components/garderobe/bottom-sheet";
+import { Field } from "@/components/garderobe/field";
 import { PillButton } from "@/components/garderobe/pill-button";
-import { showAppToast } from "@/lib/ui/app-toast";
-import {
-  wardrobeActionState,
-  type WardrobeActionState
-} from "@/lib/domain/wardrobe/action-state";
+import type { WardrobeAction } from "@/components/wardrobe/types";
+import { submitTo, toastResult, useWardrobeAction } from "@/components/wardrobe/use-wardrobe-action";
 
 type NewCollectionSheetProps = {
   open: boolean;
   garmentIds: string[];
   onClose: () => void;
-  createAction: (state: WardrobeActionState, formData: FormData) => Promise<WardrobeActionState>;
+  createAction: WardrobeAction;
 };
 
-/** 18c / w6a — "new collection". */
+/** Names a new collection for the chosen pieces. */
 export function NewCollectionSheet({ open, garmentIds, onClose, createAction }: NewCollectionSheetProps) {
-  const [state, formAction] = useActionState(createAction, wardrobeActionState);
-
-  useEffect(() => {
-    if (open && state.status === "success") {
-      showAppToast({ message: state.message || "Collection created.", tone: "success" });
-      onClose();
-    }
-    // Only react to a fresh success while the sheet is open — closing must
-    // not re-fire this once `open` flips back to true for the next use.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.status]);
+  const { dispatch, isPending, error } = useWardrobeAction(createAction, (result) => {
+    if (result.status !== "success") return;
+    toastResult(result, "The collection is ready.");
+    onClose();
+  });
+  const count = garmentIds.length;
 
   return (
-    <BottomSheet open={open} onClose={onClose} title="new collection">
-      <form action={formAction} className="flex flex-col gap-3">
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title="new collection"
+      description={`It starts with ${count === 1 ? "the piece" : `the ${count} pieces`} you chose.`}
+    >
+      <form onSubmit={submitTo(dispatch)} className="flex flex-col gap-s14">
         {garmentIds.map((id) => (
           <input key={id} type="hidden" name="garment_id" value={id} />
         ))}
-        <input
-          type="text"
-          name="name"
-          placeholder="name this collection"
-          required
-          className="w-full rounded-[4px] border border-[rgba(30,26,23,.2)] bg-transparent px-3 py-2 text-[16px] text-[var(--ink)]"
-        />
-        <PillButton type="submit" className="h-11">
-          create
+        <Field label="name" name="name" placeholder="Weekend away" required error={error} />
+        <PillButton type="submit" size="compact" pending={isPending} pendingLabel="creating">
+          create it
         </PillButton>
-        {state.status === "error" ? <p className="text-[11px] text-[var(--oxblood)]">{state.message}</p> : null}
       </form>
     </BottomSheet>
   );

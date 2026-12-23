@@ -21,6 +21,8 @@ import {
   analyseImageColours,
   buildFeatureDerivative
 } from "@/lib/domain/wardrobe/image-analysis";
+import { logger } from "@/lib/observability/logger";
+import { signGarmentImagePaths } from "@/lib/domain/wardrobe/signed-urls";
 import type { Database, TablesInsert, TablesUpdate } from "@/types/database";
 
 type Json = Database["public"]["Tables"]["garments"]["Row"]["extraction_metadata_json"];
@@ -78,7 +80,7 @@ const PRODUCT_IMAGE_FETCH_TIMEOUT_MS = 2500;
 
 const timestampSchema = z.string().min(1);
 
-const garmentListItemSchema = garmentSchema.extend({
+const garmentRowSchema = garmentSchema.extend({
   wear_count: z.number().int().nonnegative().default(0),
   favourite_score: z.coerce.number().nullable().optional(),
   cost_per_wear: z.coerce.number().nullable().optional(),
@@ -96,6 +98,8 @@ const garmentListItemSchema = garmentSchema.extend({
   created_at: timestampSchema,
   updated_at: timestampSchema
 });
+
+const garmentListItemSchema = garmentRowSchema.omit({ extraction_metadata_json: true });
 
 const garmentImageSchema = z.object({
   id: z.string().uuid(),
@@ -147,12 +151,26 @@ const garmentRecentWearSchema = z.object({
   notes: z.string().nullable().optional()
 });
 
+/** A piece as the grid, planner and generator use it. */
 export type GarmentListItem = z.infer<typeof garmentListItemSchema> & {
+  preview_url: string | null;
+};
+
+/** One piece with everything its detail view shows. This is loaded one piece at a time. */
+export type GarmentDetail = z.infer<typeof garmentRowSchema> & {
   images: z.infer<typeof garmentImageSchema>[];
   three_d_assets: z.infer<typeof garment3dAssetRowSchema>[];
   preview_url: string | null;
   recent_wear_events: z.infer<typeof garmentRecentWearSchema>[];
 };
+
+/** The little that a picker or a restore list needs to name a piece. */
+export type GarmentSummary = { id: string; title: string | null; category: string };
+
+type FeatureImageCandidate = Pick<
+  z.infer<typeof garmentImageSchema>,
+  "id" | "image_type" | "storage_path" | "created_at"
+>;
 
 function featureImageTypeRank(imageType: z.infer<typeof garmentImageSchema>["image_type"]) {
   switch (imageType) {
@@ -180,7 +198,7 @@ function getPreferredFeatureImageId(extractionMetadata: Json | null | undefined)
 }
 
 export function getFeatureImagePath(
-  images: z.infer<typeof garmentImageSchema>[],
+  images: FeatureImageCandidate[],
   preferredImageId?: string | null
 ) {
   if (preferredImageId) {
@@ -391,123 +409,89 @@ export async function setGarmentFeatureImage(params: {
   }
 }
 
-const garmentColourWithColourSchema = garmentColourSchema.extend({
-  colours: colourSchema.nullable().optional()
-});
+const GARMENT_SCALAR_COLUMNS =
+  "id,user_id,title,description,brand,category,subcategory,pattern,material,size,fit,formality_level,seasonality,wardrobe_status,availability,archived_at,archive_reason,seasonally_stored_at,let_go_reason,let_go_added_at,let_go_estimate_cents,price_source,purchase_price,purchase_currency,purchase_date,retailer,favourite_score,wear_count,last_worn_at,cost_per_wear,created_at,updated_at";
 
+// Only the chosen cover photo is read out of the metadata, because the whole object can hold
+// a full import record for every piece.
 const GARMENT_LIST_SELECT =
-  "id,user_id,title,description,brand,category,subcategory,pattern,material,size,fit,formality_level,seasonality,wardrobe_status,availability,archived_at,archive_reason,seasonally_stored_at,let_go_reason,let_go_added_at,let_go_estimate_cents,price_source,purchase_price,purchase_currency,purchase_date,retailer,favourite_score,wear_count,last_worn_at,cost_per_wear,extraction_metadata_json,created_at,updated_at," +
+  `${GARMENT_SCALAR_COLUMNS},` +
+  "preferred_feature_image_id:extraction_metadata_json->>preferred_feature_image_id," +
+  "garment_images(id,image_type,storage_path,created_at)," +
+  "garment_colours(is_primary,dominance,colours(family,hex))";
+
+const GARMENT_DETAIL_SELECT =
+  `${GARMENT_SCALAR_COLUMNS},extraction_metadata_json,` +
   "garment_images(id,garment_id,image_type,storage_path,width,height,created_at)," +
-  "garment_colours(id,garment_id,colour_id,dominance,is_primary,created_at,colours(id,family,hex))," +
+  "garment_colours(is_primary,dominance,colours(family,hex))," +
   "garment_3d_assets(id,garment_id,asset_type,storage_path,file_format,material_profile_json,physics_profile_json,renderer_metadata_json,source_type,confidence,status,created_at,updated_at)," +
   "wear_events(id,garment_id,worn_at,occasion,notes)";
 
-/**
- * Shared by listWardrobeGarments and listRecentlyDeletedGarments: turns the
- * embedded GARMENT_LIST_SELECT rows (images, colour links + joined colour,
- * 3d assets, recent wears) into fully hydrated GarmentListItem values,
- * including the one remaining separate round-trip for signed preview URLs.
- */
+const RECENT_WEAR_LIMIT = 3;
+
+const garmentListRelationsSchema = z.object({
+  preferred_feature_image_id: z.string().nullable().optional(),
+  garment_images: z
+    .array(garmentImageSchema.pick({ id: true, image_type: true, storage_path: true, created_at: true }))
+    .nullish()
+});
+
+const primaryColourRelationSchema = z.object({
+  garment_colours: z
+    .array(
+      z.object({
+        is_primary: z.boolean(),
+        colours: colourSchema.pick({ family: true, hex: true }).nullable().optional()
+      })
+    )
+    .nullish()
+});
+
+/** Links arrive ordered by dominance, so the first primary link is the dominant colour. */
+function readPrimaryColour(row: Record<string, unknown>) {
+  const links = primaryColourRelationSchema.parse(row).garment_colours ?? [];
+  const colour = links.find((link) => link.is_primary)?.colours;
+  return {
+    primary_colour_family: colour?.family ?? null,
+    primary_colour_hex: colour?.hex ?? null
+  };
+}
+
 async function hydrateGarmentListRows(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
   rawRows: Array<Record<string, unknown>>
 ): Promise<GarmentListItem[]> {
-  const parsedGarments = z.array(garmentListItemSchema).parse(rawRows);
-
-  if (!parsedGarments.length) {
-    return [];
-  }
-
-  const imagesByGarment = new Map<string, z.infer<typeof garmentImageSchema>[]>();
-  const featureImagePathByGarment = new Map<string, string>();
-  const primaryColourByGarment = new Map<string, { family: string | null; hex: string | null }>();
-  const recentWearByGarment = new Map<string, z.infer<typeof garmentRecentWearSchema>[]>();
-  const threeDAssetsByGarment = new Map<string, z.infer<typeof garment3dAssetRowSchema>[]>();
-
-  for (const row of rawRows) {
-    const garmentId = row.id as string;
-
-    const garmentImages = z.array(garmentImageSchema).parse(row.garment_images ?? []);
-    imagesByGarment.set(garmentId, garmentImages);
-    const featureImagePath = getFeatureImagePath(garmentImages);
-    if (featureImagePath) {
-      featureImagePathByGarment.set(garmentId, featureImagePath);
-    }
-
-    // Rows arrive ordered is_primary desc, dominance desc, so the first primary
-    // link is the dominant primary colour — same selection as before.
-    const colourLinks = z.array(garmentColourWithColourSchema).parse(row.garment_colours ?? []);
-    const primaryLink = colourLinks.find((link) => link.is_primary);
-    if (primaryLink) {
-      primaryColourByGarment.set(garmentId, {
-        family: primaryLink.colours?.family ?? null,
-        hex: primaryLink.colours?.hex ?? null
-      });
-    }
-
-    const assets = z.array(garment3dAssetRowSchema).parse(row.garment_3d_assets ?? []);
-    threeDAssetsByGarment.set(garmentId, assets);
-
-    // Already ordered worn_at desc; keep the three most recent.
-    const wears = z.array(garmentRecentWearSchema).parse(row.wear_events ?? []);
-    recentWearByGarment.set(garmentId, wears.slice(0, 3));
-  }
-
-  const firstImagePaths = Array.from(featureImagePathByGarment.values());
-  const previewUrlsByPath = new Map<string, string | null>();
-
-  // Signed URLs are a Storage-API call (not a PostgREST query), so they remain a
-  // separate round-trip — but it's the only one left after the embedded read.
-  if (firstImagePaths.length) {
-    const { data: signedUrls, error: signedUrlError } = await supabase.storage
-      .from("garment-originals")
-      .createSignedUrls(firstImagePaths, 60 * 60);
-
-    if (signedUrlError) {
-      throw new Error(signedUrlError.message);
-    }
-
-    for (const signedUrl of signedUrls) {
-      if (signedUrl.path) {
-        previewUrlsByPath.set(signedUrl.path, signedUrl.signedUrl ?? null);
-      }
-    }
-  }
-
-  return parsedGarments.map((garment): GarmentListItem => {
-    const garmentImages = (imagesByGarment.get(garment.id as string) ?? []).map((image) => ({
-      ...image,
-      preview_url: previewUrlsByPath.get(image.storage_path) ?? null
-    }));
-    const preferredFeatureImageId = getPreferredFeatureImageId(garment.extraction_metadata_json as Json);
-    const primaryColour = primaryColourByGarment.get(garment.id as string);
-
+  const garments = rawRows.map((row) => {
+    const relations = garmentListRelationsSchema.parse(row);
     return {
-      ...garment,
-      primary_colour_family: primaryColour?.family ?? null,
-      primary_colour_hex: primaryColour?.hex ?? null,
-      images: garmentImages,
-      three_d_assets: threeDAssetsByGarment.get(garment.id as string) ?? [],
-      recent_wear_events: recentWearByGarment.get(garment.id as string) ?? [],
-      preview_url: (() => {
-        const firstPath =
-          getFeatureImagePath(garmentImages, preferredFeatureImageId) ??
-          featureImagePathByGarment.get(garment.id as string);
-        return firstPath ? previewUrlsByPath.get(firstPath) ?? null : null;
-      })()
+      garment: { ...garmentListItemSchema.parse(row), ...readPrimaryColour(row) },
+      featurePath: getFeatureImagePath(
+        relations.garment_images ?? [],
+        relations.preferred_feature_image_id
+      )
     };
   });
+
+  const previewUrls = await signGarmentImagePaths(
+    supabase,
+    userId,
+    garments.flatMap(({ featurePath }) => (featurePath ? [featurePath] : []))
+  );
+
+  return garments.map(({ garment, featurePath }) => ({
+    ...garment,
+    preview_url: featurePath ? previewUrls.get(featurePath) ?? null : null
+  }));
 }
 
 export const listWardrobeGarments = cache(async (ctx?: ServiceContext): Promise<GarmentListItem[]> => {
   const user = ctx ? { id: ctx.userId } : await getRequiredUser();
   const supabase = ctx ? ctx.supabase : await createClient();
 
-  // Fetch the garments and all of their child rows (images, colour links + the
-  // joined colour, 3d assets, recent wears) in a single embedded request. The
-  // alternative — a base query followed by one query per child table — costs an
-  // extra sequential round-trip per child, which dominates page latency when the
-  // database is remote. Embedded resources are ordered individually below.
+  // Images and colours are embedded in one request, because a query per child table would add
+  // a sequential round trip each. Wear events, 3D assets and full metadata are left to
+  // getGarmentById, since no list view shows them.
   const { data: garments, error } = await supabase
     .from("garments")
     .select(GARMENT_LIST_SELECT)
@@ -517,17 +501,37 @@ export const listWardrobeGarments = cache(async (ctx?: ServiceContext): Promise<
     .order("created_at", { ascending: false })
     .order("created_at", { ascending: false, referencedTable: "garment_images" })
     .order("is_primary", { ascending: false, referencedTable: "garment_colours" })
-    .order("dominance", { ascending: false, referencedTable: "garment_colours" })
-    .order("created_at", { ascending: false, referencedTable: "garment_3d_assets" })
-    .order("worn_at", { ascending: false, referencedTable: "wear_events" });
+    .order("dominance", { ascending: false, referencedTable: "garment_colours" });
 
   if (error) {
     throw new Error(error.message);
   }
 
-  const rawRows = (garments ?? []) as Array<Record<string, unknown>>;
-  return hydrateGarmentListRows(supabase, rawRows);
+  return hydrateGarmentListRows(supabase, user.id, (garments ?? []) as Array<Record<string, unknown>>);
 });
+
+/** Pieces that were let go, newest first. Their wear history and photos are kept. */
+export async function listArchivedGarments(): Promise<GarmentListItem[]> {
+  const user = await getRequiredUser();
+  const supabase = await createClient();
+
+  const { data: garments, error } = await supabase
+    .from("garments")
+    .select(GARMENT_LIST_SELECT)
+    .eq("user_id", user.id)
+    .not("archived_at", "is", null)
+    .is("deleted_at", null)
+    .order("archived_at", { ascending: false })
+    .order("created_at", { ascending: false, referencedTable: "garment_images" })
+    .order("is_primary", { ascending: false, referencedTable: "garment_colours" })
+    .order("dominance", { ascending: false, referencedTable: "garment_colours" });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return hydrateGarmentListRows(supabase, user.id, (garments ?? []) as Array<Record<string, unknown>>);
+}
 
 /**
  * A count-only equivalent of listWardrobeGarments, for callers that only need
@@ -590,7 +594,7 @@ export async function createGarment(
     throw new Error("Garment insert returned no data.");
   }
 
-  const garment = garmentListItemSchema.parse({
+  const garment = garmentRowSchema.parse({
     ...(createdGarmentRow as GarmentListRow),
     primary_colour_family: null,
     primary_colour_hex: null
@@ -665,62 +669,68 @@ export async function acceptGarmentDraftTransaction(params: {
   return data;
 }
 
+const updateGarmentSchema = createGarmentSchema.partial();
+
+/**
+ * Changes only the fields supplied. A field left out, or passed as undefined, keeps its stored
+ * value, while null clears it. Supplied metadata is added to the stored metadata, because that
+ * object also holds the chosen cover photo and import provenance.
+ */
 export async function updateGarment(
   garmentId: string,
-  input: z.input<typeof createGarmentSchema>,
+  input: z.input<typeof updateGarmentSchema>,
   options?: { primaryColourFamily?: WardrobeColourFamily | null }
-) {
+): Promise<void> {
   const user = await getRequiredUser();
   const supabase = await createClient();
   const parsedGarmentId = z.string().uuid().parse(garmentId);
-  const parsedPayload = createGarmentSchema.parse(input);
+  const { extraction_metadata_json: metadata, ...fields } = updateGarmentSchema.parse(input);
+  const payload: Partial<GarmentInsert> = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined)
+  );
 
-  const payload: Partial<GarmentInsert> = {
-    ...parsedPayload,
-    extraction_metadata_json: parsedPayload.extraction_metadata_json as Json
-  };
-
-  const { data, error } = await supabase
+  const { data: current, error: currentError } = await supabase
     .from("garments")
-    .update(payload as never)
+    .select("id,extraction_metadata_json")
     .eq("id", parsedGarmentId)
     .eq("user_id", user.id)
-    .select(
-      "id,user_id,title,description,brand,category,subcategory,pattern,material,size,fit,formality_level,seasonality,wardrobe_status,availability,archived_at,archive_reason,let_go_reason,let_go_added_at,let_go_estimate_cents,price_source,purchase_price,purchase_currency,purchase_date,retailer,wear_count,last_worn_at,cost_per_wear,extraction_metadata_json,created_at,updated_at"
-      .replace("retailer,", "retailer,favourite_score,")
-    )
-    .single();
+    .maybeSingle();
 
-  if (error) {
-    throw new Error(error.message);
+  if (currentError) {
+    throw new Error(currentError.message);
   }
 
-  const updatedGarmentRow: GarmentListRow | null = data ?? null;
-
-  if (!updatedGarmentRow) {
-    throw new Error("Garment update returned no data.");
+  if (!current) {
+    throw new Error("Garment not found.");
   }
 
-  const garment = garmentListItemSchema.parse({
-    ...(updatedGarmentRow as GarmentListRow),
-    primary_colour_family: null,
-    primary_colour_hex: null
-  });
+  if (metadata) {
+    const stored = (current as { extraction_metadata_json: Json | null }).extraction_metadata_json;
+    payload.extraction_metadata_json = {
+      ...(stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}),
+      ...(metadata as Record<string, Json>)
+    };
+  }
 
-  const colourState = await syncGarmentPrimaryColour({
-    supabase,
-    garmentId: garment.id as string,
-    primaryColourFamily: options?.primaryColourFamily
-  });
+  if (Object.keys(payload).length) {
+    const { error } = await supabase
+      .from("garments")
+      .update(payload as never)
+      .eq("id", parsedGarmentId)
+      .eq("user_id", user.id);
 
-  return {
-    ...garment,
-    ...colourState,
-    images: [],
-    three_d_assets: [],
-    recent_wear_events: [],
-    preview_url: null
-  };
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  if (options?.primaryColourFamily !== undefined) {
+    await syncGarmentPrimaryColour({
+      supabase,
+      garmentId: parsedGarmentId,
+      primaryColourFamily: options.primaryColourFamily
+    });
+  }
 }
 
 /** 18b / w6c — soft delete: sets deleted_at so "recently deleted" can restore it. */
@@ -772,7 +782,7 @@ const RECENTLY_DELETED_RETENTION_DAYS = 30;
  * than this cutoff, so that is tracked as separate follow-on infrastructure
  * work, not implemented here.
  */
-export async function listRecentlyDeletedGarments(): Promise<GarmentListItem[]> {
+export async function listRecentlyDeletedGarments(): Promise<GarmentSummary[]> {
   const user = await getRequiredUser();
   const supabase = await createClient();
   const retentionCutoff = new Date(
@@ -781,24 +791,63 @@ export async function listRecentlyDeletedGarments(): Promise<GarmentListItem[]> 
 
   const { data, error } = await supabase
     .from("garments")
-    .select(GARMENT_LIST_SELECT)
+    .select("id,title,category")
     .eq("user_id", user.id)
     .not("deleted_at", "is", null)
     .is("merged_into_id", null)
     .gte("deleted_at", retentionCutoff)
-    .order("deleted_at", { ascending: false })
-    .order("created_at", { ascending: false, referencedTable: "garment_images" })
-    .order("is_primary", { ascending: false, referencedTable: "garment_colours" })
-    .order("dominance", { ascending: false, referencedTable: "garment_colours" })
-    .order("created_at", { ascending: false, referencedTable: "garment_3d_assets" })
-    .order("worn_at", { ascending: false, referencedTable: "wear_events" });
+    .order("deleted_at", { ascending: false });
 
   if (error) {
     throw new Error(error.message);
   }
 
-  const rawRows = (data ?? []) as Array<Record<string, unknown>>;
-  return hydrateGarmentListRows(supabase, rawRows);
+  return (data ?? []) as GarmentSummary[];
+}
+
+/** The user's other pieces that this one could be merged into. */
+export async function listMergeTargets(garmentId: string): Promise<GarmentSummary[]> {
+  const user = await getRequiredUser();
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("garments")
+    .select("id,title,category")
+    .eq("user_id", user.id)
+    .neq("id", z.string().uuid().parse(garmentId))
+    .is("archived_at", null)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []) as GarmentSummary[];
+}
+
+export const ACTIVE_LISTING_MESSAGE =
+  "This piece is listed for sale nearby. Withdraw the listing first, then try again.";
+
+/** More than one listing can match, so this never asks for a single row. */
+async function findActiveListingId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  garmentId: string
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("local_listings")
+    .select("id")
+    .eq("piece_id", garmentId)
+    .eq("seller_id", userId)
+    .in("status", ["live", "reserved", "handover arranged"])
+    .limit(1);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data as Array<{ id: string }> | null)?.[0]?.id ?? null;
 }
 
 /**
@@ -827,42 +876,59 @@ export async function getGarmentUsageBlockers(
     throw new Error(outfitError.message);
   }
 
-  const { data: listing, error: listingError } = await supabase
-    .from("local_listings")
-    .select("id")
-    .eq("piece_id", parsedId)
-    .eq("seller_id", user.id)
-    .in("status", ["live", "reserved", "handover arranged"])
-    .maybeSingle();
-
-  if (listingError) {
-    throw new Error(listingError.message);
-  }
-
   return {
     activeOutfitCount: outfitCount ?? 0,
-    activeListingId: (listing as { id: string } | null)?.id ?? null
+    activeListingId: await findActiveListingId(supabase, user.id, parsedId)
   };
 }
 
-/** 18a / w6c — moves wear_events to target, then soft-deletes source. */
+/**
+ * 18a / w6c: moves the source's wear history to the target, then hides the source.
+ *
+ * The history moves first, so the source is never hidden while it still holds wears. When the
+ * source cannot be hidden, the same wears move back and both pieces are as they were.
+ */
 export async function mergeGarments(sourceGarmentId: string, targetGarmentId: string) {
   const user = await getRequiredUser();
   const supabase = await createClient();
   const parsedSource = z.string().uuid().parse(sourceGarmentId);
   const parsedTarget = z.string().uuid().parse(targetGarmentId);
 
-  const { error: reassignError } = await supabase
+  if (parsedSource === parsedTarget) {
+    throw new Error("Choose a different piece to merge into.");
+  }
+
+  const { data: owned, error: ownedError } = await supabase
+    .from("garments")
+    .select("id")
+    .eq("user_id", user.id)
+    .in("id", [parsedSource, parsedTarget])
+    .is("deleted_at", null);
+
+  if (ownedError) {
+    throw new Error(ownedError.message);
+  }
+
+  if ((owned ?? []).length !== 2) {
+    throw new Error("One of those pieces is no longer in your wardrobe.");
+  }
+
+  if (await findActiveListingId(supabase, user.id, parsedSource)) {
+    throw new Error(ACTIVE_LISTING_MESSAGE);
+  }
+
+  const { data: moved, error: reassignError } = await supabase
     .from("wear_events")
     .update(({ garment_id: parsedTarget } satisfies Partial<WearEventUpdate>) as never)
     .eq("garment_id", parsedSource)
-    .eq("user_id", user.id);
+    .eq("user_id", user.id)
+    .select("id");
 
   if (reassignError) {
     throw new Error(reassignError.message);
   }
 
-  const { error: deleteError } = await supabase
+  const { error: hideError } = await supabase
     .from("garments")
     .update(({
       deleted_at: new Date().toISOString(),
@@ -871,9 +937,28 @@ export async function mergeGarments(sourceGarmentId: string, targetGarmentId: st
     .eq("id", parsedSource)
     .eq("user_id", user.id);
 
-  if (deleteError) {
-    throw new Error(deleteError.message);
+  if (!hideError) return;
+
+  const movedIds = ((moved ?? []) as Array<{ id: string }>).map((event) => event.id);
+  if (movedIds.length) {
+    const { error: revertError } = await supabase
+      .from("wear_events")
+      .update(({ garment_id: parsedSource } satisfies Partial<WearEventUpdate>) as never)
+      .in("id", movedIds)
+      .eq("user_id", user.id);
+
+    if (revertError) {
+      logger.error("garment_merge_revert_failed", revertError, {
+        sourceGarmentId: parsedSource,
+        targetGarmentId: parsedTarget
+      });
+      throw new Error(
+        "The wear history moved, but the merge didn't finish. Both pieces are still here, so try again."
+      );
+    }
   }
+
+  throw new Error(hideError.message);
 }
 
 /** 18c / w6a — "new collection" sheet on the grid's select mode. */
@@ -984,18 +1069,24 @@ export async function deleteCollection(collectionId: string): Promise<void> {
   }
 }
 
-/** 11a — a single piece, including archived ones, with a signed hero image. */
-export async function getGarmentById(garmentId: string): Promise<GarmentListItem | null> {
+/** 11a: a single piece, including archived ones, with every image signed. */
+export async function getGarmentById(garmentId: string): Promise<GarmentDetail | null> {
   const user = await getRequiredUser();
   const supabase = await createClient();
   const parsedId = z.string().uuid().parse(garmentId);
 
   const { data: row, error } = await supabase
     .from("garments")
-    .select(GARMENT_LIST_SELECT)
+    .select(GARMENT_DETAIL_SELECT)
     .eq("id", parsedId)
     .eq("user_id", user.id)
     .is("deleted_at", null)
+    .order("created_at", { ascending: false, referencedTable: "garment_images" })
+    .order("is_primary", { ascending: false, referencedTable: "garment_colours" })
+    .order("dominance", { ascending: false, referencedTable: "garment_colours" })
+    .order("created_at", { ascending: false, referencedTable: "garment_3d_assets" })
+    .order("worn_at", { ascending: false, referencedTable: "wear_events" })
+    .limit(RECENT_WEAR_LIMIT, { referencedTable: "wear_events" })
     .maybeSingle();
 
   if (error) {
@@ -1007,32 +1098,28 @@ export async function getGarmentById(garmentId: string): Promise<GarmentListItem
   }
 
   const rawRow = row as Record<string, unknown>;
-  const garment = garmentListItemSchema.parse(rawRow);
+  const garment = garmentRowSchema.parse(rawRow);
   const images = z.array(garmentImageSchema).parse(rawRow.garment_images ?? []);
-  const colourLinks = z.array(garmentColourWithColourSchema).parse(rawRow.garment_colours ?? []);
-  const primaryLink = colourLinks.find((link) => link.is_primary);
-  const assets = z.array(garment3dAssetRowSchema).parse(rawRow.garment_3d_assets ?? []);
-  const wears = z.array(garmentRecentWearSchema).parse(rawRow.wear_events ?? []);
-
-  const preferredFeatureImageId = getPreferredFeatureImageId(garment.extraction_metadata_json as Json);
-  const featurePath = getFeatureImagePath(images, preferredFeatureImageId);
-
-  let previewUrl: string | null = null;
-  if (featurePath) {
-    const { data: signedUrl } = await supabase.storage
-      .from("garment-originals")
-      .createSignedUrl(featurePath, 60 * 60);
-    previewUrl = signedUrl?.signedUrl ?? null;
-  }
+  const featurePath = getFeatureImagePath(
+    images,
+    getPreferredFeatureImageId(garment.extraction_metadata_json as Json)
+  );
+  const previewUrls = await signGarmentImagePaths(
+    supabase,
+    user.id,
+    images.map((image) => image.storage_path)
+  );
 
   return {
     ...garment,
-    primary_colour_family: primaryLink?.colours?.family ?? null,
-    primary_colour_hex: primaryLink?.colours?.hex ?? null,
-    images,
-    three_d_assets: assets,
-    recent_wear_events: wears.slice(0, 3),
-    preview_url: previewUrl
+    ...readPrimaryColour(rawRow),
+    images: images.map((image) => ({
+      ...image,
+      preview_url: previewUrls.get(image.storage_path) ?? null
+    })),
+    three_d_assets: z.array(garment3dAssetRowSchema).parse(rawRow.garment_3d_assets ?? []),
+    recent_wear_events: z.array(garmentRecentWearSchema).parse(rawRow.wear_events ?? []),
+    preview_url: featurePath ? previewUrls.get(featurePath) ?? null : null
   };
 }
 
@@ -1222,6 +1309,10 @@ export async function archiveGarment(garmentId: string, reason?: string | null) 
   const supabase = await createClient();
   const parsedId = z.string().uuid().parse(garmentId);
   const parsedReason = reason ? z.string().trim().max(200).parse(reason) : null;
+
+  if (await findActiveListingId(supabase, user.id, parsedId)) {
+    throw new Error(ACTIVE_LISTING_MESSAGE);
+  }
 
   const { error } = await supabase
     .from("garments")

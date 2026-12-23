@@ -1,19 +1,13 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Route } from "next";
 import { AuthenticationError } from "@/lib/auth";
-import {
-  getBillingStatus,
-  getPremiumFeatureSummary
-} from "@/lib/domain/billing/service";
 import { getUserEntitlements } from "@/lib/domain/entitlements/service";
 import {
   listCollections,
-  listRecentlyDeletedGarments,
   listWardrobeGarments
 } from "@/lib/domain/wardrobe/service";
 import { listUnfinishedPhotoBatches } from "@/lib/domain/ingestion/batch";
-import { AuthRequiredCard } from "@/components/auth-required-card";
+import { PillLink, SignedOutState } from "@/components/garderobe";
 import { WardrobeShop } from "@/components/wardrobe-shop";
 import {
   addGarment3dAssetAction,
@@ -27,6 +21,8 @@ import {
   createReceiptDraftAction,
   deleteCollectionAction,
   deleteGarmentAction,
+  loadGarmentDetailAction,
+  loadRecentlyDeletedAction,
   logWearAction,
   renameCollectionAction,
   restoreGarmentAction,
@@ -50,63 +46,33 @@ export default async function WardrobeItemsPage({
       garments,
       entitlements,
       unfinishedBatches,
-      recentlyDeletedGarments,
       collections
     ] = await Promise.all([
       listWardrobeGarments(),
       getUserEntitlements(),
       listUnfinishedPhotoBatches(),
-      listRecentlyDeletedGarments(),
       listCollections()
     ]);
     const runningBatches = unfinishedBatches.filter((batch) => batch.status === "running");
-    const billingStatus = getBillingStatus();
-    const premiumFeatures = getPremiumFeatureSummary();
-    const initialBrowseState = {
-      query: firstParam(resolvedSearchParams?.q) ?? "",
-      occasionFilter: firstParam(resolvedSearchParams?.occasion) ?? "all",
-      typeFilter: firstParam(resolvedSearchParams?.type) ?? "all",
-      seasonFilter: firstParam(resolvedSearchParams?.season) ?? "all",
-      colourFilter: firstParam(resolvedSearchParams?.colour) ?? "all",
-      favouritesOnly: firstParam(resolvedSearchParams?.fav) === "1",
-      sortBy: firstParam(resolvedSearchParams?.sort) ?? "newest"
-    };
-    const initialSelectedGarmentId = firstParam(resolvedSearchParams?.garment) ?? null;
-    const requestedSource = firstParam(resolvedSearchParams?.source);
-    const createRequested = firstParam(resolvedSearchParams?.create) === "1";
-    const initialCreateState = {
-      isOpen: createRequested && !initialSelectedGarmentId,
-      sourceMode:
-        requestedSource === "photo" ||
-        requestedSource === "product_url" ||
-        requestedSource === "receipt" ||
-        requestedSource === "manual"
-          ? requestedSource
-          : "manual"
-    } as const;
 
     return (
-      <div className="flex flex-col gap-5 px-4 py-6 md:px-0">
+      <>
         {runningBatches.map((batch) => (
-          <Link
+          <div
             key={batch.id}
-            href={`/wardrobe/batch/${batch.id}`}
-            className="flex items-center gap-3 rounded-[4px] border border-[rgba(30,26,23,.11)] bg-[var(--paper)] px-4 py-3 text-[12.5px] text-[var(--slate)]"
+            className="mb-s20 flex flex-wrap items-center justify-between gap-s14 border-y border-line-section py-s14"
           >
-            <span className="gw-spin h-4 w-4 shrink-0 rounded-full border-2 border-dashed border-[var(--oxblood)]" />
-            finish your batch — {batch.done_count} of {batch.total_count} photos read
-          </Link>
+            <p className="text-body text-ink">
+              We have read {batch.done_count} of the {batch.total_count} photos you added.
+            </p>
+            <PillLink href={`/wardrobe/batch/${batch.id}`} size="compact" variant="neutral" fullWidth={false}>
+              check them
+            </PillLink>
+          </div>
         ))}
         <WardrobeShop
           garments={garments}
-          planTier={entitlements.plan_tier}
           canUseFeatureLabels={entitlements.feature_labels_enabled}
-          premiumUpgradeUrl={billingStatus.upgradeUrl}
-          billingCheckoutEnabled={billingStatus.checkoutEnabled}
-          premiumFeatures={premiumFeatures}
-          initialBrowseState={initialBrowseState}
-          initialSelectedGarmentId={initialSelectedGarmentId}
-          initialCreateState={initialCreateState}
           createGarmentAction={createGarmentAction}
           createPhotoDraftAction={createPhotoDraftAction}
           createProductUrlDraftAction={createProductUrlDraftAction}
@@ -118,7 +84,8 @@ export default async function WardrobeItemsPage({
           toggleGarmentFavouriteAction={toggleGarmentFavouriteAction}
           logWearAction={logWearAction}
           updateGarmentAction={updateGarmentAction}
-          recentlyDeletedGarments={recentlyDeletedGarments}
+          loadGarmentDetailAction={loadGarmentDetailAction}
+          loadRecentlyDeletedAction={loadRecentlyDeletedAction}
           collections={collections}
           restoreGarmentAction={restoreGarmentAction}
           bulkDeleteGarmentsAction={bulkDeleteGarmentsAction}
@@ -127,17 +94,11 @@ export default async function WardrobeItemsPage({
           deleteCollectionAction={deleteCollectionAction}
           archiveGarmentAction={archiveGarmentAction}
         />
-      </div>
+      </>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
-      return (
-        <AuthRequiredCard
-          next="/wardrobe"
-          title="Sign in with Supabase to use the wardrobe workspace."
-          description="This page reads and writes user-owned tables protected by RLS, so it requires an authenticated Supabase session."
-        />
-      );
+      return <SignedOutState next="/wardrobe" />;
     }
 
     throw error;

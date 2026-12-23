@@ -1,9 +1,11 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getPublicEnv } from "@/lib/env";
 import type { Database } from "@/types/database";
 
-export async function createClient() {
+/** One client per request, so that every loader on a page shares the same verified session. */
+export const createClient = cache(async () => {
   const env = getPublicEnv();
   const cookieStore = await cookies();
   type CookieMutation = {
@@ -26,10 +28,11 @@ export async function createClient() {
               cookieStore.set(name, value, options);
             });
           } catch {
-            // Server Components can read cookies in render, but not always mutate them.
+            // Rendering cannot write cookies. proxy.ts has already refreshed the
+            // session for this request, so nothing is lost here.
           }
         }
       }
     }
   );
-}
+});

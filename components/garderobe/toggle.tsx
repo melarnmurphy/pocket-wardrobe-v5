@@ -2,10 +2,11 @@ type ToggleProps = {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** What the toggle controls. Always pass it, because the switch has no text of its own. */
   label?: string;
 };
 
-/** The toggle primitive: 42 × 25, knob 19. */
+/** The toggle: 42 by 25 pixels with a 19 pixel knob. It takes effect at once, with no save button. */
 export function Toggle({ checked, onChange, disabled, label }: ToggleProps) {
   return (
     <button
@@ -16,14 +17,14 @@ export function Toggle({ checked, onChange, disabled, label }: ToggleProps) {
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={[
-        "relative inline-flex h-[25px] w-[42px] shrink-0 items-center rounded-[100px]",
+        "relative inline-flex h-[25px] w-[42px] shrink-0 items-center rounded-pill",
         "transition-colors duration-150 ease-out disabled:opacity-40",
-        checked ? "bg-[var(--oxblood)]" : "bg-[rgba(30,26,23,.16)]"
+        checked ? "bg-oxblood" : "bg-line-control"
       ].join(" ")}
     >
       <span
         className={[
-          "absolute h-[19px] w-[19px] rounded-full bg-[var(--cream)] shadow-sm",
+          "absolute h-[19px] w-[19px] rounded-full bg-cream",
           "transition-transform duration-150 ease-out",
           checked ? "translate-x-[20px]" : "translate-x-[3px]"
         ].join(" ")}

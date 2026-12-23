@@ -1,18 +1,17 @@
+import { PageSection } from "@/components/garderobe/templates";
 import type { UnlockScore } from "@/lib/domain/outfits/unlock";
 
+/** One missing piece and how many more looks it would open up. */
 export function UnlockCard({ score }: { score: UnlockScore }) {
-  const sourceLabel = score.source === "lookbook" ? "Lookbook" : "Trend";
-
   return (
-    <section className="pw-panel p-6">
-      <p className="pw-kicker">Unlock</p>
-      <h2 className="mt-3 text-2xl font-semibold tracking-[-0.04em]">
-        {score.label}
-      </h2>
-      <p className="mt-2 text-sm uppercase tracking-[0.2em] text-[var(--muted)]">
-        {sourceLabel} · {score.unlock_count} outfits
+    <PageSection title={`one ${score.label.toLowerCase()} away`}>
+      <p className="text-statement text-ink">
+        {score.unlock_count === 1 ? "It would open up 1 more look." : `It would open up ${score.unlock_count} more looks.`}
       </p>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">{score.reasoning}</p>
-    </section>
+      <p className="max-w-reading pt-s8 text-body text-slate">{score.reasoning}</p>
+      <p className="pt-s8 text-meta text-ink-meta">
+        {score.source === "lookbook" ? "From a look in your lookbook" : "From a trend you match"}
+      </p>
+    </PageSection>
   );
 }

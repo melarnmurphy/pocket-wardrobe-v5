@@ -2,12 +2,8 @@
 
 import Link from "next/link";
 import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  listNotificationsAction,
-  markAllNotificationsReadAction
-} from "@/app/notifications-actions";
-import type { AppNotification } from "@/lib/domain/notifications";
+import { useState } from "react";
+import { useNotifications } from "@/components/notifications-provider";
 
 const SUBJECT_HREF: Record<string, (id: string) => string> = {
   thread: (id) => `/local/threads/${id}`,
@@ -16,34 +12,22 @@ const SUBJECT_HREF: Record<string, (id: string) => string> = {
   trend: (id) => `/trends/${id}`
 };
 
-/** 9f notifications. */
-export function NotificationsBell() {
+/**
+ * 9f notifications. The shell shows one bell per breakpoint, and both read the
+ * same list from NotificationsProvider. "align" is the edge the panel hangs
+ * from, because the sidebar is narrower than the panel.
+ */
+export function NotificationsBell({ align = "right" }: { align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<AppNotification[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const unreadCount = items.filter((item) => !item.read_at).length;
-
-  async function load() {
-    const result = await listNotificationsAction();
-    setItems(result);
-    setLoaded(true);
-  }
-
-  useEffect(() => {
-    load();
-    const interval = window.setInterval(load, 60_000);
-    return () => window.clearInterval(interval);
-  }, []);
+  const { items, unreadCount, markAllRead } = useNotifications();
 
   return (
     <div className="relative">
       <button
         type="button"
         aria-label="notifications"
-        onClick={async () => {
-          setOpen((current) => !current);
-          if (!loaded) await load();
-        }}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
         className="relative flex h-8 w-8 items-center justify-center rounded-full hover:bg-[rgba(30,26,23,.06)]"
       >
         <Bell size={16} strokeWidth={1.5} />
@@ -55,7 +39,7 @@ export function NotificationsBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-[calc(100%+.5rem)] z-50 w-[300px] rounded-[14px] border border-[rgba(30,26,23,.11)] bg-[var(--cream,#fff)] p-2 shadow-lg">
+        <div className={`absolute ${align === "left" ? "left-0" : "right-0"} top-[calc(100%+.5rem)] z-50 w-[300px] rounded-[14px] border border-[rgba(30,26,23,.11)] bg-[var(--cream,#fff)] p-2 shadow-lg`}>
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
               notifications
@@ -64,10 +48,7 @@ export function NotificationsBell() {
               <button
                 type="button"
                 className="text-[10px] underline text-[var(--stone)]"
-                onClick={async () => {
-                  await markAllNotificationsReadAction();
-                  setItems((current) => current.map((item) => ({ ...item, read_at: new Date().toISOString() })));
-                }}
+                onClick={markAllRead}
               >
                 mark all read
               </button>

@@ -2,48 +2,49 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const CLOSET_TABS: ReadonlyArray<{ id: string; label: string; href: Route }> = [
-  { id: "items", label: "Wardrobe", href: "/wardrobe" },
-  { id: "outfits", label: "Outfits", href: "/wardrobe/outfits" as Route },
-  { id: "avatar", label: "Avatar", href: "/wardrobe/avatar" as Route }
+  { id: "items", label: "wardrobe", href: "/wardrobe" },
+  { id: "outfits", label: "outfits", href: "/wardrobe/outfits" },
+  { id: "avatar", label: "avatar", href: "/wardrobe/avatar" }
 ];
 
+/** Moves between the parts of the wardrobe. The first part has its own header, so it shows no tabs. */
 export function ClosetTabs() {
-  const router = useRouter();
   const pathname = usePathname();
-  const pathnameActive = closetActiveId(pathname);
-  const [optimisticActive, setOptimisticActive] = useState<string | null>(null);
-  const active = optimisticActive ?? pathnameActive;
+  const currentId = closetActiveId(pathname);
+  // The pressed tab is marked at once, before its page arrives.
+  const [pressedId, setPressedId] = useState<string | null>(null);
+  const activeId = pressedId ?? currentId;
 
   useEffect(() => {
-    setOptimisticActive(null);
+    setPressedId(null);
   }, [pathname]);
 
-  if (pathnameActive === "items") {
+  if (currentId === "items") {
     return null;
   }
 
   return (
-    <div className="closet-tabs">
+    <nav aria-label="wardrobe sections" className="flex gap-s20 border-b border-line-section">
       {CLOSET_TABS.map((tab) => (
         <Link
-          key={tab.href}
+          key={tab.id}
           href={tab.href}
-          onClick={() => setOptimisticActive(tab.id)}
-          onMouseEnter={() => router.prefetch(tab.href)}
-          onTouchStart={() => router.prefetch(tab.href)}
-          className="closet-tab"
-          data-active={active === tab.id ? "true" : "false"}
-          data-pending={optimisticActive === tab.id && pathnameActive !== tab.id ? "true" : "false"}
-          aria-current={active === tab.id ? "page" : undefined}
+          onClick={() => setPressedId(tab.id)}
+          aria-current={activeId === tab.id ? "page" : undefined}
+          className={`-mb-px flex min-h-11 items-center border-b text-body ${
+            activeId === tab.id
+              ? "border-ink font-medium text-ink"
+              : "border-transparent text-slate hover:text-ink"
+          }`}
         >
           {tab.label}
         </Link>
       ))}
-    </div>
+    </nav>
   );
 }
 

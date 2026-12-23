@@ -58,4 +58,21 @@ describe("buildPlannerGenerateInput", () => {
       weather: "mild_clear"
     });
   });
+
+  it("builds a planned day around chosen pieces without a trend", () => {
+    const input = buildPlannerGenerateInput({
+      mustIncludeGarmentIds: [GARMENT_A, "not-an-id", GARMENT_A],
+      occasion: "Dinner",
+      dressCode: "any",
+      weather: "mild_clear"
+    });
+    expect(input).toEqual({
+      mode: "plan",
+      occasion: "Dinner",
+      dress_code: null,
+      weather: "mild_clear",
+      must_include_garment_ids: [GARMENT_A]
+    });
+    expect(generateOutfitInputSchema.parse(input)).toEqual(input);
+  });
 });

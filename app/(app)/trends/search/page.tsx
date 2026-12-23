@@ -1,11 +1,12 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
 import { loadTrendsPageData } from "@/app/trends/actions";
 import { AuthenticationError } from "@/lib/auth";
 import { AuthRequiredCard } from "@/components/auth-required-card";
+import { EmptyState, HairlineListRow, PageHeader, PillLink } from "@/components/garderobe";
+import { PageFrame } from "@/components/garderobe/templates";
+import { TREND_MATCH_LABELS } from "@/components/trend-labels";
 import { SearchTrendsForm } from "./search-form";
 
-/** 2c — search by trend. */
+/** 2c: search by trend. */
 export default async function TrendSearchPage({
   searchParams
 }: {
@@ -26,48 +27,45 @@ export default async function TrendSearchPage({
       : trendMatches;
 
     return (
-      <div className="mx-auto max-w-[560px] px-5 py-6 pb-16">
-        <Link href="/trends" className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]">
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          trends
-        </Link>
-
-        <h1 className="pt-4 text-[30px] font-light leading-[1.05] text-[var(--ink)]">search trends</h1>
-
-        <div className="mt-5">
+      <PageFrame width="reading">
+        <PageHeader title="search trends" back={{ href: "/trends", label: "trends" }} />
+        <div className="pt-s32">
           <SearchTrendsForm defaultValue={query} />
         </div>
 
         {results.length ? (
-          <div className="mt-6 rounded-[4px] bg-[var(--cream)] px-[14px]">
+          <div className="pt-s20">
             {results.map(({ signal, match }, index) => (
-              <Link key={signal.id} href={`/trends/${signal.id}`}>
-                <div
-                  className={[
-                    "flex items-center justify-between py-[13px]",
-                    index === results.length - 1 ? "" : "border-b border-[rgba(30,26,23,.11)]"
-                  ].join(" ")}
-                >
-                  <span className="text-[14px] text-[var(--ink)]">
-                    {signal.canonical_label || signal.label}
-                  </span>
-                  <span className="text-[11px] text-[var(--stone)]">{Math.round(match.score * 100)}%</span>
-                </div>
-              </Link>
+              <HairlineListRow
+                key={signal.id}
+                href={`/trends/${signal.id}`}
+                title={(signal.canonical_label || signal.label).toLowerCase()}
+                meta={TREND_MATCH_LABELS[match.match_type]}
+                trailing={`${Math.round(match.score * 100)}% match`}
+                last={index === results.length - 1}
+              />
             ))}
           </div>
         ) : (
-          <p className="mt-8 text-[12.5px] text-[var(--stone)]">no trends match &quot;{query}&quot;</p>
+          <EmptyState
+            title={query ? `no trends match "${query}"` : "no trends to search yet"}
+            description={query ? "Try a shorter word, a colour or a fabric." : undefined}
+            action={
+              <PillLink href="/trends" variant="secondary" fullWidth={false}>
+                see every trend
+              </PillLink>
+            }
+          />
         )}
-      </div>
+      </PageFrame>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
         <AuthRequiredCard
           next="/trends/search"
-          title="Sign in with Supabase to search trends."
-          description="This page reads your own trend matches, so it requires an authenticated Supabase session."
+          title="sign in to search trends"
+          description="Trends are matched against your own wardrobe. Sign in and you will come straight back here."
         />
       );
     }

@@ -7,24 +7,21 @@ type SeasonalStorageDialogProps = {
   pieceName: string;
   onClose: () => void;
   onConfirm: () => void;
+  pending?: boolean;
 };
 
-/**
- * Retire / store for the season — designed here, no mockup exists
- * (MODALS.md §1 marks it "missing"). One question, so a Dialog per the
- * standing rules. Names what does NOT happen (it is not archived, deleted,
- * or dropped from totals) rather than framing it as a warning, since
- * storing is a fully reversible, non-destructive action.
- */
-export function SeasonalStorageDialog({ open, pieceName, onClose, onConfirm }: SeasonalStorageDialogProps) {
+/** Asks before a piece is put away. The copy says what stays the same, because storing is easy to undo. */
+export function SeasonalStorageDialog({ open, pieceName, onClose, onConfirm, pending = false }: SeasonalStorageDialogProps) {
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`store the ${pieceName} for the season?`}
-      description="It stays in your wardrobe and still counts in your totals. This just marks it as put away until you bring it back."
+      title={`store ${pieceName} for the season?`}
+      description="It stays in your wardrobe and still counts in your totals. It is only marked as put away, until you bring it back."
       cancelLabel="cancel"
       confirmLabel="store it"
+      confirmPending={pending}
+      confirmPendingLabel="storing"
       onConfirm={onConfirm}
     />
   );

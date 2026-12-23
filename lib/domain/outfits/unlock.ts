@@ -1,6 +1,7 @@
 import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
 import type { StyleRuleListItem } from "@/lib/domain/style-rules/service";
-import { applyHardFilters, categoryToRole } from "@/lib/domain/outfits/generator";
+import { applyHardFilters } from "@/lib/domain/outfits/generator";
+import { garmentRole } from "@/lib/domain/outfits/roles";
 import { rankingDelta } from "@/lib/domain/outfits/ranking";
 import { isRoleCompleteOutfit } from "@/lib/domain/outfits/role-complete";
 
@@ -48,14 +49,10 @@ function toSyntheticGarment(
     wear_count: 0,
     last_worn_at: null,
     cost_per_wear: null,
-    extraction_metadata_json: {},
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     primary_colour_hex: null,
-    preview_url: null,
-    images: [],
-    three_d_assets: [],
-    recent_wear_events: []
+    preview_url: null
   } as GarmentListItem;
 }
 
@@ -79,7 +76,7 @@ export function countRoleCompleteCombos(
   };
 
   for (const garment of eligible) {
-    const role = categoryToRole(garment.category, garment.subcategory, garment.title);
+    const role = garmentRole(garment);
     if (role === "top" || role === "bottom" || role === "dress" || role === "shoes") {
       buckets[role].push(garment);
     }
