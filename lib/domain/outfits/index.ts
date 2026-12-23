@@ -82,14 +82,28 @@ export const outfitInsightSchema = z.object({
 });
 export type OutfitInsight = z.infer<typeof outfitInsightSchema>;
 
+/** A piece the person asked for that the look does not use, with a sentence that says why. */
+export const leftOutPieceSchema = z.object({
+  garment_id: z.string().uuid(),
+  reason: z.enum(["not_found", "unavailable", "dress_code", "conflict"]),
+  message: z.string()
+});
+export type LeftOutPiece = z.infer<typeof leftOutPieceSchema>;
+
 // What the generator returns before saving
 export const generatedOutfitSchema = z.object({
   garments: z.array(outfitGarmentPreviewSchema),
   firedRules: z.array(firedRuleSchema),
   insights: z.array(outfitInsightSchema).default([]),
-  explanation: z.string().nullable() // null on free tier; Claude prose on Pro
+  explanation: z.string().nullable(), // null on free tier; Claude prose on Pro
+  // Set by the generator, and absent on a look put together by hand or saved earlier.
+  missing: z.array(z.enum(OUTFIT_ITEM_ROLES)).optional(),
+  built_around: z.array(z.string().uuid()).optional(),
+  left_out: z.array(leftOutPieceSchema).optional()
 });
 export type GeneratedOutfit = z.infer<typeof generatedOutfitSchema>;
+
+const mustIncludeGarmentIdsSchema = z.array(z.string().uuid()).max(20).optional();
 
 // Input to generateOutfitAction
 export const generateOutfitInputSchema = z.discriminatedUnion("mode", [
@@ -97,13 +111,14 @@ export const generateOutfitInputSchema = z.discriminatedUnion("mode", [
     mode: z.literal("plan"),
     occasion: z.string().trim().max(120).nullable().optional(),
     dress_code: z.string().trim().max(120).nullable().optional(),
-    weather: z.string().trim().max(80).nullable().optional()
+    weather: z.string().trim().max(80).nullable().optional(),
+    must_include_garment_ids: mustIncludeGarmentIdsSchema
   }),
   z.object({ mode: z.literal("surprise") }),
   z.object({
     mode: z.literal("trend"),
     trend_signal_id: z.string().uuid(),
-    must_include_garment_ids: z.array(z.string().uuid()).max(20).optional()
+    must_include_garment_ids: mustIncludeGarmentIdsSchema
   })
 ]);
 export type GenerateOutfitInput = z.infer<typeof generateOutfitInputSchema>;

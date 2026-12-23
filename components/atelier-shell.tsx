@@ -7,17 +7,18 @@ import { getAccountProfile } from "@/lib/domain/account/service";
 import { getUserEntitlements } from "@/lib/domain/entitlements/service";
 import { getSidebarCounts } from "@/lib/domain/sidebar/service";
 import { GarderobeMark } from "@/components/garderobe-mark";
-import { SidebarNav } from "@/components/sidebar-nav";
+import { SidebarNav, type SidebarCountsPromise } from "@/components/sidebar-nav";
 import { AtelierMenu } from "@/components/atelier-menu";
 import { NotificationsBell } from "@/components/notifications-bell";
+import { NotificationsProvider } from "@/components/notifications-provider";
 import { CommandPalette } from "@/components/command-palette";
 import { MobileNavToggle } from "@/components/mobile-nav-toggle";
 import { deriveInitials } from "@/lib/ui/initials";
 
 /**
  * w3a and every other desktop screen in Garderobe Web.dc.html share a
- * 232px left sidebar. Auth is a local JWT check; counts/entitlements stream
- * in behind Suspense so the page body is not blocked on chrome queries.
+ * 232px left sidebar. Auth is a local JWT check, so the shell and its links
+ * render at once. Only the counts and the account details stream in.
  */
 export async function AtelierShell({ children }: { children: React.ReactNode }) {
   const user = await getOptionalUser();
@@ -65,63 +66,48 @@ export async function AtelierShell({ children }: { children: React.ReactNode }) 
   }
 
   const initials = deriveInitials(null, user.email ?? "");
+  // Started once and shared by the desktop sidebar and the mobile drawer.
+  const counts = getSidebarCounts().catch(() => null);
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row" style={{ background: "var(--cream)" }}>
-      <aside
-        className="hidden w-[232px] flex-none border-r md:sticky md:top-0 md:flex md:h-screen md:max-h-screen md:self-start"
-        style={{ borderColor: "rgba(30,26,23,.14)" }}
-      >
-        <Suspense fallback={<SidebarFallback />}>
-          <SignedInSidebar user={user} />
-        </Suspense>
-      </aside>
+    <NotificationsProvider>
+      <div className="flex min-h-screen flex-col md:flex-row" style={{ background: "var(--cream)" }}>
+        <aside
+          className="hidden w-[232px] flex-none border-r md:sticky md:top-0 md:z-30 md:flex md:h-screen md:max-h-screen md:self-start"
+          style={{ borderColor: "rgba(30,26,23,.14)" }}
+        >
+          <SignedInSidebar user={user} counts={counts} />
+        </aside>
 
-      <div
-        className="flex items-center justify-between border-b px-4 py-3 md:hidden"
-        style={{ borderColor: "rgba(30,26,23,.14)", background: "var(--paper-warm)" }}
-      >
-        <MobileNavToggle>
-          <Suspense fallback={<SidebarFallback />}>
-            <SignedInSidebar user={user} />
-          </Suspense>
-        </MobileNavToggle>
-        <Link href="/wardrobe" className="flex items-center gap-2" aria-label="Garderobe">
-          <GarderobeMark size={16} />
-          <span className="text-[14px] text-[var(--ink)]">garderobe</span>
-        </Link>
-        <div className="flex items-center gap-1">
-          <CommandPalette />
-          <NotificationsBell />
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ink)] text-[10px] text-[var(--cream)]">
-            {initials}
+        <div
+          className="flex items-center justify-between border-b px-4 py-3 md:hidden"
+          style={{ borderColor: "rgba(30,26,23,.14)", background: "var(--paper-warm)" }}
+        >
+          <MobileNavToggle>
+            <SignedInSidebar user={user} counts={counts} />
+          </MobileNavToggle>
+          <Link href="/wardrobe" className="flex items-center gap-2" aria-label="Garderobe">
+            <GarderobeMark size={16} />
+            <span className="text-[14px] text-[var(--ink)]">garderobe</span>
+          </Link>
+          <div className="flex items-center gap-1">
+            <CommandPalette />
+            <NotificationsBell />
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ink)] text-[10px] text-[var(--cream)]">
+              {initials}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    </NotificationsProvider>
   );
 }
 
-async function SignedInSidebar({ user }: { user: User }) {
-  const [isAdmin, profile, entitlements, counts] = await Promise.all([
-    isCurrentUserAdmin().catch(() => false),
-    getAccountProfile().catch(() => null),
-    getUserEntitlements().catch(() => null),
-    getSidebarCounts().catch(() => ({
-      wardrobe: 0,
-      looks: 0,
-      wishlist: 0,
-      letGo: 0,
-      nearby: 0,
-      handovers: 0
-    }))
-  ]);
-  const localName = profile?.display_name?.trim().toLowerCase() || user.email || "";
-
+function SignedInSidebar({ user, counts }: { user: User; counts: SidebarCountsPromise }) {
   return (
-    <div className="flex h-full min-h-0 flex-col py-6" style={{ background: "var(--paper-warm)" }}>
+    <div className="flex h-full min-h-0 w-full flex-col py-6" style={{ background: "var(--paper-warm)" }}>
       <div className="flex items-center justify-between px-[22px]">
         <Link href="/wardrobe" className="flex items-center gap-2.5" aria-label="Garderobe">
           <GarderobeMark />
@@ -129,7 +115,7 @@ async function SignedInSidebar({ user }: { user: User }) {
         </Link>
         <div className="flex items-center gap-1">
           <CommandPalette />
-          <NotificationsBell />
+          <NotificationsBell align="left" />
         </div>
       </div>
 
@@ -146,33 +132,39 @@ async function SignedInSidebar({ user }: { user: User }) {
         </Link>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5 px-[22px]">
+      <div className="flex h-7 shrink-0 items-center gap-2.5 px-[22px]">
         <div
           className="h-7 w-7 shrink-0 rounded-full"
           style={{ background: "repeating-linear-gradient(135deg,#ded6c8 0 5px,#d0c7b6 5px 10px)" }}
         />
-        <span className="flex-1 truncate text-[12px]" style={{ color: "var(--slate)" }}>
-          {localName}
-        </span>
-        <AtelierMenu
-          email={user.email ?? ""}
-          displayName={profile?.display_name ?? null}
-          planTier={entitlements?.plan_tier ?? "free"}
-          isAdmin={isAdmin}
-          triggerVariant="ellipsis"
-        />
+        <Suspense fallback={null}>
+          <AccountDetails user={user} />
+        </Suspense>
       </div>
     </div>
   );
 }
 
-function SidebarFallback() {
+async function AccountDetails({ user }: { user: User }) {
+  const [isAdmin, profile, entitlements] = await Promise.all([
+    isCurrentUserAdmin().catch(() => false),
+    getAccountProfile().catch(() => null),
+    getUserEntitlements().catch(() => null)
+  ]);
+  const localName = profile?.display_name?.trim().toLowerCase() || user.email || "";
+
   return (
-    <div className="flex h-full w-full flex-col gap-3 py-6 px-[22px]" style={{ background: "var(--paper-warm)" }}>
-      <div className="h-5 w-28 rounded-full bg-[rgba(30,26,23,.08)]" />
-      <div className="mt-8 h-8 rounded-[5px] bg-[rgba(30,26,23,.06)]" />
-      <div className="h-8 rounded-[5px] bg-[rgba(30,26,23,.06)]" />
-      <div className="h-8 rounded-[5px] bg-[rgba(30,26,23,.06)]" />
-    </div>
+    <>
+      <span className="flex-1 truncate text-[12px]" style={{ color: "var(--slate)" }}>
+        {localName}
+      </span>
+      <AtelierMenu
+        email={user.email ?? ""}
+        displayName={profile?.display_name ?? null}
+        planTier={entitlements?.plan_tier ?? "free"}
+        isAdmin={isAdmin}
+        triggerVariant="ellipsis"
+      />
+    </>
   );
 }

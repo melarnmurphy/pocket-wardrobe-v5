@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { followTrendAction, unfollowTrendAction } from "@/app/trends/actions";
+import { FieldError, PillButton } from "@/components/garderobe";
 
 export function FollowTrendButton({
   trendSignalId,
@@ -29,20 +30,20 @@ export function FollowTrendButton({
   }
 
   return (
-    <div className="mt-3">
-      <button
+    <div className="flex flex-col items-start gap-s8">
+      <PillButton
         type="button"
+        size="compact"
+        fullWidth={false}
+        variant={followed ? "secondary" : "primary"}
         onClick={toggle}
-        disabled={isPending}
-        className={
-          followed
-            ? "rounded-full border border-[var(--oxblood)] bg-[var(--oxblood)] px-4 py-1.5 text-[12px] text-[var(--cream)]"
-            : "rounded-full border border-[rgba(30,26,23,.3)] px-4 py-1.5 text-[12px] text-[var(--ink)]"
-        }
+        pending={isPending}
+        pendingLabel="saving"
       >
-        {followed ? "following — notified when it fades" : "follow this trend"}
-      </button>
-      {error ? <p className="pt-1 text-[11px] text-[var(--oxblood)]">{error}</p> : null}
+        {followed ? "stop following" : "follow this trend"}
+      </PillButton>
+      {followed ? <p className="text-meta text-ink-meta">You are following this, and will hear when it fades.</p> : null}
+      {error ? <FieldError>{error}</FieldError> : null}
     </div>
   );
 }

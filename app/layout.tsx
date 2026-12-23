@@ -3,9 +3,11 @@ import { Abril_Fatface, Bodoni_Moda, IBM_Plex_Mono, Karla } from "next/font/goog
 import { NavigationProgress } from "@/components/navigation-progress";
 import "./globals.css";
 
+// Karla is the only typeface every route needs, so it is the only one preloaded.
+// The other three load when a page first uses them.
 const bodyFont = Karla({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["300", "400", "500", "600"],
   variable: "--font-body",
   display: "swap"
 });
@@ -14,21 +16,24 @@ const bodoniFont = Bodoni_Moda({
   subsets: ["latin"],
   weight: ["400", "700"],
   variable: "--font-bodoni",
-  display: "swap"
+  display: "swap",
+  preload: false
 });
 
 const abrilFont = Abril_Fatface({
   subsets: ["latin"],
   weight: "400",
   variable: "--font-abril",
-  display: "swap"
+  display: "swap",
+  preload: false
 });
 
 const monoFont = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   variable: "--font-mono",
-  display: "swap"
+  display: "swap",
+  preload: false
 });
 
 export const metadata: Metadata = {
@@ -42,7 +47,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en-AU">
       <body
         className={`${bodyFont.variable} ${bodoniFont.variable} ${abrilFont.variable} ${monoFont.variable}`}
       >

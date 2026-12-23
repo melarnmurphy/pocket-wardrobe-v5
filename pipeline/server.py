@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import ipaddress
 import os
 import socket
 from urllib.parse import urlparse
@@ -8,6 +9,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
+from PIL import Image
 import pytesseract
 
 from pipeline.fashion_pipeline import get_pipeline
@@ -41,6 +43,21 @@ async def capabilities() -> dict[str, object]:
     }
 
 
+def is_public_address(host: str) -> bool:
+    """Return whether an address is on the public internet, including one wrapped in IPv6."""
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        embedded = address.ipv4_mapped or address.sixtofour
+        if embedded is None and address in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        if embedded is not None:
+            address = embedded
+    return address.is_global and not address.is_multicast and not address.is_reserved
+
+
 def assert_safe_remote_url(raw_url: str) -> str:
     parsed = urlparse(raw_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
@@ -52,8 +69,7 @@ def assert_safe_remote_url(raw_url: str) -> str:
     except socket.gaierror as exc:
         raise HTTPException(status_code=400, detail="That address could not be reached") from exc
     for address in addresses:
-        host = address[4][0]
-        if host.startswith(("10.", "127.", "192.168.", "169.254.", "::1", "fc", "fd", "fe80")):
+        if not is_public_address(str(address[4][0])):
             raise HTTPException(status_code=400, detail="Private addresses cannot be read")
     return raw_url
 

@@ -57,36 +57,34 @@ security definer
 set search_path = public
 as $$
 declare
-  v_target_garment_id uuid;
+  v_garment_id uuid;
 begin
-  v_target_garment_id := coalesce(new.garment_id, old.garment_id);
-
-  update public.garments g
-  set wear_count = sub.cnt,
-      last_worn_at = sub.last_worn_at,
-      updated_at = now()
-  from (
-    select garment_id,
-           count(*)::integer as cnt,
-           max(worn_at) as last_worn_at
-    from public.wear_events
-    where garment_id = v_target_garment_id
-    group by garment_id
-  ) sub
-  where g.id = sub.garment_id;
-
-  update public.garments
-  set wear_count = 0,
-      last_worn_at = null,
-      updated_at = now()
-  where id = v_target_garment_id
-    and not exists (
-      select 1
+  -- union removes the duplicate when the garment has not changed. The order
+  -- stops two opposite moves from locking the garments in opposite orders.
+  for v_garment_id in
+    select affected.garment_id
+    from (
+      select new.garment_id as garment_id where tg_op <> 'DELETE'
+      union
+      select old.garment_id where tg_op <> 'INSERT'
+    ) affected
+    order by affected.garment_id
+  loop
+    -- An aggregate without "group by" returns one row even for no events, so a
+    -- garment left with no wears goes back to zero and a null date.
+    update public.garments g
+    set wear_count = stats.wear_count,
+        last_worn_at = stats.last_worn_at,
+        updated_at = now()
+    from (
+      select count(*)::integer as wear_count, max(we.worn_at) as last_worn_at
       from public.wear_events we
-      where we.garment_id = v_target_garment_id
-    );
+      where we.garment_id = v_garment_id
+    ) stats
+    where g.id = v_garment_id;
 
-  perform public.recalculate_garment_cost_per_wear(v_target_garment_id);
+    perform public.recalculate_garment_cost_per_wear(v_garment_id);
+  end loop;
 
   return coalesce(new, old);
 end;
@@ -144,6 +142,9 @@ create table if not exists public.garments (
     )),
   archived_at timestamptz,
   archive_reason text,
+  -- Soft delete and merge (migration 035). A deleted piece leaves the counts.
+  deleted_at timestamptz,
+  merged_into_id uuid references public.garments(id),
   let_go_reason text
     check (let_go_reason is null or let_go_reason in (
       'never worn', 'does not fit', 'not me anymore', 'worn out', 'duplicate'
@@ -708,8 +709,8 @@ create table if not exists public.profiles (
   show_suburb boolean not null default true,
   show_wear_count boolean not null default true,
   -- NearbyQuery.centre — "the user's suburb centroid, not their device"
-  -- (migration 030), resolved from suburb via
-  -- lib/domain/local-threads/adelaide-suburbs.ts.
+  -- (migration 030), saved with the suburb by the
+  -- Python API (backend/src/garderobe/domain/suburbs.py).
   suburb_lat numeric(9,6),
   suburb_lng numeric(9,6),
   radius_km integer not null default 30 check (radius_km >= 5 and radius_km <= 100),
@@ -805,21 +806,26 @@ create table if not exists public.apple_transaction_events (
 );
 
 -- =============================================================================
--- Local threads, read-only (phase 7). See migration 029 for the
--- nearby_listings() haversine + jitter RPC — omitted here, as with other
+-- Local threads, read-only (phase 7). See migration 20261223090000 for the
+-- nearby_listings() haversine RPC, which is omitted here, as with other
 -- RPCs (match_trend_signals, match_garments_by_embedding), to keep this
 -- file focused on table shape.
 -- =============================================================================
 
 create table if not exists public.local_listings (
   id uuid primary key default gen_random_uuid(),
-  piece_id uuid not null references public.garments(id) on delete cascade,
+  -- Null once the garment is deleted, so a buyer keeps the record of a sale.
+  piece_id uuid references public.garments(id) on delete set null,
   seller_id uuid not null references auth.users(id) on delete cascade,
   status text not null default 'draft'
     check (status in ('draft', 'live', 'reserved', 'handover arranged', 'sold', 'expired', 'withdrawn')),
   ask_cents integer not null check (ask_cents >= 0),
   currency text not null default 'AUD',
   negotiable boolean not null default true,
+  title text,
+  brand text,
+  condition text
+    check (condition is null or condition in ('new with tags', 'like new', 'good', 'worn')),
   description text not null default '',
   -- denormalised from the piece so a buyer's unlock scoring (phase 9) never
   -- needs a cross-user read of garments, which RLS blocks.
@@ -830,13 +836,14 @@ create table if not exists public.local_listings (
   wear_count_at_listing integer,
   size text,
   suburb text not null,
-  -- Exact location — never selected by the buyer-facing RPC.
+  -- Suburb centroid. API roles have no select privilege on these two columns.
   lat numeric(9,6) not null check (lat >= -90 and lat <= 90),
   lng numeric(9,6) not null check (lng >= -180 and lng <= 180),
   views integer not null default 0,
   saves integer not null default 0,
   listed_at timestamptz,
   reserved_for_thread_id uuid,
+  agreed_price_cents integer check (agreed_price_cents is null or agreed_price_cents >= 0),
   sold_at timestamptz,
   sold_for_cents integer check (sold_for_cents is null or sold_for_cents >= 0),
   blocked_reason text,
@@ -846,11 +853,11 @@ create table if not exists public.local_listings (
 );
 
 -- =============================================================================
--- Local threads, transactional (phase 8). See migration 031 for
--- complete_handover(), the RPC that archives the piece, closes the thread
--- and writes sold_for on the second confirmation — omitted here as with
--- other RPCs. No payment code anywhere: payment_method on handovers is a
--- label, never validated or processed.
+-- Local threads, transactional (phases 8 and 12). API roles can read these
+-- tables but not write to them. Every write goes through the functions in
+-- migration 20261223090000, such as start_thread() and confirm_handover(),
+-- which are omitted here as with other RPCs. No payment code anywhere:
+-- payment_method and paid_cents on handovers are records, never processed.
 -- =============================================================================
 
 create table if not exists public.threads (
@@ -872,8 +879,14 @@ create table if not exists public.messages (
   kind text not null default 'text' check (kind in ('text', 'offer', 'handover proposal', 'system')),
   body text not null default '',
   offer_cents integer check (offer_cents is null or offer_cents >= 0),
+  -- Meaningful only when kind = 'offer'.
+  offer_status text
+    check (offer_status in ('pending', 'accepted', 'declined', 'withdrawn'))
+    default 'pending',
   sent_at timestamptz not null default now(),
-  read_at timestamptz
+  read_at timestamptz,
+  -- Made by the sender's app, so that sending again returns the first message.
+  idempotency_key uuid
 );
 
 create table if not exists public.handovers (
@@ -887,9 +900,12 @@ create table if not exists public.handovers (
   state text not null default 'proposed'
     check (state in ('proposed', 'agreed', 'completed', 'missed', 'cancelled')),
   payment_method text check (payment_method is null or payment_method in ('cash', 'payid', 'bank transfer')),
+  paid_cents integer check (paid_cents is null or paid_cents >= 0),
   completed_at timestamptz,
   seller_confirmed boolean not null default false,
   buyer_confirmed boolean not null default false,
+  no_show_by uuid references auth.users(id) on delete set null,
+  no_show_reported_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -901,6 +917,39 @@ create table if not exists public.user_blocks (
   created_at timestamptz not null default now(),
   check (blocker_id <> blocked_id),
   unique (blocker_id, blocked_id)
+);
+
+-- The outcome of an optional ID check. It never holds a name, a birth date, a
+-- document number or an image. See migration 20261223092000.
+create table if not exists public.identity_checks (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  provider text not null default 'stripe',
+  provider_reference text not null check (provider_reference ~ '^[A-Za-z0-9_-]{1,255}$'),
+  mode text not null check (mode in ('test', 'live')),
+  status text not null default 'pending' check (status in ('pending', 'verified', 'failed')),
+  failure_reason text check (failure_reason in (
+    'declined', 'document_expired', 'document_unreadable', 'document_unsupported',
+    'selfie_mismatch', 'under_18', 'other'
+  )),
+  consent_version text not null check (consent_version ~ '^[A-Za-z0-9._-]{1,40}$'),
+  consented_at timestamptz not null default now(),
+  decided_at timestamptz,
+  constraint identity_checks_decision_check check (
+    (status = 'failed') = (failure_reason is not null)
+    and (status = 'pending') = (decided_at is null)
+  )
+);
+
+-- A document that showed somebody to be under 18, because buying and selling is
+-- for adults. This is separate from the check: a signed result counts even when
+-- the person has removed or replaced that check, since both can be done while the
+-- provider is still processing it. Only a later pass that matches the current
+-- check in the same mode clears the finding.
+create table if not exists public.under_18_findings (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  mode text not null check (mode in ('test', 'live')),
+  found_at timestamptz not null default now(),
+  primary key (user_id, mode)
 );
 
 create table if not exists public.listing_reports (
@@ -944,12 +993,25 @@ create index if not exists idx_garment_colours_garment_id on public.garment_colo
 create index if not exists local_listings_status_idx on public.local_listings (status);
 create index if not exists local_listings_seller_idx on public.local_listings (seller_id);
 create index if not exists local_listings_lat_lng_idx on public.local_listings (lat, lng);
+create unique index if not exists local_listings_one_active_per_piece_idx
+  on public.local_listings (piece_id)
+  where status in ('live', 'reserved', 'handover arranged');
+create index if not exists local_listings_photo_uris_idx
+  on public.local_listings using gin (photo_uris);
 
 create index if not exists threads_buyer_idx on public.threads (buyer_id);
 create index if not exists threads_seller_idx on public.threads (seller_id);
 create index if not exists messages_thread_idx on public.messages (thread_id, sent_at);
 create index if not exists handovers_thread_idx on public.handovers (thread_id);
+-- An agreed plan can have one suggested change beside it.
+create unique index if not exists handovers_one_active_per_state_idx
+  on public.handovers (thread_id, state)
+  where state in ('proposed', 'agreed');
+create unique index if not exists messages_idempotency_key_idx
+  on public.messages (sender_id, idempotency_key)
+  where idempotency_key is not null;
 create index if not exists user_blocks_blocker_idx on public.user_blocks (blocker_id);
+create index if not exists user_blocks_blocked_idx on public.user_blocks (blocked_id);
 create index if not exists app_notifications_user_idx on public.app_notifications (user_id, created_at desc);
 create index if not exists idx_garment_colours_colour_id on public.garment_colours(colour_id);
 create index if not exists idx_colour_relationships_a on public.colour_relationships(colour_id_a);
@@ -1035,6 +1097,70 @@ create trigger trg_local_listings_set_updated_at
 before update on public.local_listings
 for each row
 execute function public.set_updated_at();
+
+-- See migration 20261223090000. PostgREST does not expose this schema.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create or replace function private.check_local_listing()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- An update to null is the foreign key reacting to a deleted garment.
+  if tg_op = 'INSERT'
+     or (new.piece_id is distinct from old.piece_id and new.piece_id is not null)
+     or new.seller_id is distinct from old.seller_id then
+    if not exists (
+      select 1 from public.garments g
+      where g.id = new.piece_id and g.user_id = new.seller_id
+    ) then
+      raise exception 'forbidden';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT'
+     or new.photo_uris is distinct from old.photo_uris
+     or new.seller_id is distinct from old.seller_id then
+    if exists (
+      select 1 from unnest(new.photo_uris) as photo(path)
+      where photo.path is null
+         or not starts_with(photo.path, new.seller_id::text || '/')
+         or photo.path ~ '(^|/)\.{0,2}(/|$)'
+    ) then
+      raise exception 'invalid';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT' and new.status = 'live' then
+    -- A date in the future would pin the listing to the top of "newest".
+    new.listed_at := least(coalesce(new.listed_at, now()), now());
+
+    -- The unique index settles a race. This gives the usual case a clear error.
+    if exists (
+      select 1 from public.local_listings l
+      where l.piece_id = new.piece_id
+        and l.status in ('live', 'reserved', 'handover arranged')
+    ) then
+      raise exception 'conflict';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.check_local_listing() from public, anon, authenticated;
+
+drop trigger if exists trg_local_listings_check on public.local_listings;
+create trigger trg_local_listings_check
+before insert or update of piece_id, seller_id, photo_uris on public.local_listings
+for each row execute function private.check_local_listing();
+
+-- trg_garments_detach_listings, also in that migration, withdraws a listing
+-- that is still on sale when its garment is deleted.
 
 drop trigger if exists trg_handovers_set_updated_at on public.handovers;
 create trigger trg_handovers_set_updated_at
@@ -1201,11 +1327,23 @@ create policy wear_events_select_own on public.wear_events
 for select using (auth.uid() = user_id);
 
 create policy wear_events_insert_own on public.wear_events
-for insert with check (auth.uid() = user_id);
+for insert with check (
+  (select auth.uid()) = user_id
+  and exists (
+    select 1 from public.garments g
+    where g.id = wear_events.garment_id and g.user_id = (select auth.uid())
+  )
+);
 
 create policy wear_events_update_own on public.wear_events
-for update using (auth.uid() = user_id)
-with check (auth.uid() = user_id);
+for update using ((select auth.uid()) = user_id)
+with check (
+  (select auth.uid()) = user_id
+  and exists (
+    select 1 from public.garments g
+    where g.id = wear_events.garment_id and g.user_id = (select auth.uid())
+  )
+);
 
 create policy wear_events_delete_own on public.wear_events
 for delete using (auth.uid() = user_id);
@@ -1561,49 +1699,68 @@ for insert with check (auth.uid() = user_id);
 create policy profiles_update_own on public.profiles
 for update using (auth.uid() = user_id);
 
-create policy profiles_select_via_live_listing on public.profiles
-for select using (
-  exists (
-    select 1 from public.local_listings l
-    where l.seller_id = profiles.user_id
-      and l.status = 'live'
-  )
-);
+-- Policies use these helpers, and a user cannot call them directly, so nobody
+-- can ask whether another person has blocked them.
+create or replace function private.users_blocked(p_a uuid, p_b uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.user_blocks b
+    where (b.blocker_id = p_a and b.blocked_id = p_b)
+       or (b.blocker_id = p_b and b.blocked_id = p_a)
+  );
+$$;
+
+create or replace function private.viewer_is_blocked(p_other uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.users_blocked(auth.uid(), p_other);
+$$;
+
+revoke all on function private.users_blocked(uuid, uuid), private.viewer_is_blocked(uuid)
+  from public, anon, authenticated;
+grant execute on function private.viewer_is_blocked(uuid) to authenticated;
 
 create policy local_listings_select_live_or_own on public.local_listings
-for select using (
-  (status = 'live' or seller_id = auth.uid())
-  and not exists (
-    select 1 from public.user_blocks b
-    where (b.blocker_id = auth.uid() and b.blocked_id = local_listings.seller_id)
-       or (b.blocker_id = local_listings.seller_id and b.blocked_id = auth.uid())
+for select to authenticated using (
+  seller_id = (select auth.uid())
+  or (
+    (
+      status = 'live'
+      or exists (
+        select 1 from public.threads t
+        where t.listing_id = local_listings.id
+          and t.seller_id = local_listings.seller_id
+          and t.buyer_id = (select auth.uid())
+      )
+    )
+    and not private.viewer_is_blocked(seller_id)
   )
 );
 
 create policy local_listings_insert_own on public.local_listings
-for insert with check (seller_id = auth.uid());
+for insert to authenticated with check (
+  seller_id = (select auth.uid()) and status in ('draft', 'live')
+);
 
 create policy local_listings_update_own on public.local_listings
-for update using (seller_id = auth.uid());
+for update to authenticated
+using (seller_id = (select auth.uid()) and status in ('draft', 'live'))
+with check (seller_id = (select auth.uid()) and status in ('draft', 'live'));
 
 create policy local_listings_delete_own on public.local_listings
-for delete using (seller_id = auth.uid());
+for delete to authenticated using (seller_id = (select auth.uid()) and status = 'draft');
 
 create policy threads_select_participant on public.threads
 for select using (auth.uid() = buyer_id or auth.uid() = seller_id);
-
-create policy threads_insert_buyer on public.threads
-for insert with check (
-  auth.uid() = buyer_id
-  and not exists (
-    select 1 from public.user_blocks b
-    where (b.blocker_id = seller_id and b.blocked_id = buyer_id)
-       or (b.blocker_id = buyer_id and b.blocked_id = seller_id)
-  )
-);
-
-create policy threads_update_participant on public.threads
-for update using (auth.uid() = buyer_id or auth.uid() = seller_id);
 
 create policy messages_select_participant on public.messages
 for select using (
@@ -1611,17 +1768,6 @@ for select using (
     select 1 from public.threads t
     where t.id = messages.thread_id
       and (t.buyer_id = auth.uid() or t.seller_id = auth.uid())
-  )
-);
-
-create policy messages_insert_participant on public.messages
-for insert with check (
-  sender_id = auth.uid()
-  and exists (
-    select 1 from public.threads t
-    where t.id = messages.thread_id
-      and (t.buyer_id = auth.uid() or t.seller_id = auth.uid())
-      and t.state not in ('declined', 'expired', 'blocked')
   )
 );
 
@@ -1634,33 +1780,40 @@ for select using (
   )
 );
 
-create policy handovers_insert_participant on public.handovers
-for insert with check (
-  proposed_by = auth.uid()
-  and exists (
-    select 1 from public.threads t
-    where t.id = handovers.thread_id
-      and (t.buyer_id = auth.uid() or t.seller_id = auth.uid())
-  )
-);
-
-create policy handovers_update_participant on public.handovers
-for update using (
-  exists (
-    select 1 from public.threads t
-    where t.id = handovers.thread_id
-      and (t.buyer_id = auth.uid() or t.seller_id = auth.uid())
-  )
-);
-
 create policy user_blocks_select_own on public.user_blocks
 for select using (auth.uid() = blocker_id);
 
-create policy user_blocks_insert_own on public.user_blocks
-for insert with check (auth.uid() = blocker_id);
+-- Column privileges cannot subtract from a table privilege, so the table
+-- privilege goes and every readable column is listed. A column added later
+-- needs its own grant, and "select *" fails for API roles by design. The
+-- coordinates are never readable. get_listing_private_details() gives the
+-- agreed price, sold price and wear count to the people entitled to them.
+revoke all on table public.local_listings from anon, authenticated;
 
-create policy user_blocks_delete_own on public.user_blocks
-for delete using (auth.uid() = blocker_id);
+grant select (
+  id, piece_id, seller_id, status, ask_cents, currency, negotiable,
+  title, brand, condition, description, category, subcategory, photo_uris, show_wear_count,
+  size, suburb, views, saves, listed_at, reserved_for_thread_id, sold_at, blocked_reason, photos_required, created_at, updated_at
+) on public.local_listings to authenticated;
+
+grant insert (
+  id, piece_id, seller_id, status, ask_cents, currency, negotiable, title, brand, condition,
+  description, category, subcategory, photo_uris, show_wear_count, wear_count_at_listing,
+  size, suburb, lat, lng, listed_at, blocked_reason, photos_required
+) on public.local_listings to authenticated;
+
+grant update (
+  ask_cents, negotiable, title, brand, condition, description, photo_uris, show_wear_count, size
+) on public.local_listings to authenticated;
+
+grant delete on public.local_listings to authenticated;
+
+-- Select stays with authenticated, because Realtime checks it for each
+-- subscriber before it sends a new message.
+revoke all on table public.threads, public.messages, public.handovers, public.user_blocks
+  from anon, authenticated;
+grant select on table public.threads, public.messages, public.handovers, public.user_blocks
+  to authenticated;
 
 create policy listing_reports_insert_own on public.listing_reports
 for insert with check (auth.uid() = reporter_id);
@@ -1703,6 +1856,24 @@ insert into public.style_rules (
 --   ('garment-3d-assets', 'garment-3d-assets', false),
 --   ('source-thumbnails', 'source-thumbnails', false)
 -- on conflict (id) do nothing;
+
+alter table public.identity_checks enable row level security;
+
+drop policy if exists identity_checks_select_own on public.identity_checks;
+create policy identity_checks_select_own on public.identity_checks
+for select to authenticated using (user_id = (select auth.uid()));
+
+revoke all on table public.identity_checks from anon, authenticated;
+grant select on table public.identity_checks to authenticated;
+
+alter table public.under_18_findings enable row level security;
+
+drop policy if exists under_18_findings_select_own on public.under_18_findings;
+create policy under_18_findings_select_own on public.under_18_findings
+for select to authenticated using (user_id = (select auth.uid()));
+
+revoke all on table public.under_18_findings from anon, authenticated;
+grant select on table public.under_18_findings to authenticated;
 
 -- App chrome count query. auth.uid() keeps the result scoped to the signed-in user.
 create or replace function public.get_sidebar_counts()

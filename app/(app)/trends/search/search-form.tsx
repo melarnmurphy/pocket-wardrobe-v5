@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Field, PillButton } from "@/components/garderobe";
 
 export function SearchTrendsForm({ defaultValue }: { defaultValue: string }) {
   const router = useRouter();
@@ -9,17 +10,23 @@ export function SearchTrendsForm({ defaultValue }: { defaultValue: string }) {
 
   return (
     <form
+      role="search"
+      className="flex items-end gap-s8"
       onSubmit={(event) => {
         event.preventDefault();
         router.push(`/trends/search?q=${encodeURIComponent(value)}`);
       }}
     >
-      <input
+      <Field
+        label="name of a trend"
+        type="search"
+        className="min-w-0 flex-1"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="search trends"
-        className="w-full rounded-[100px] border border-[rgba(30,26,23,.22)] bg-transparent px-4 py-2 text-[13px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
       />
+      <PillButton type="submit" size="compact" fullWidth={false}>
+        search
+      </PillButton>
     </form>
   );
 }

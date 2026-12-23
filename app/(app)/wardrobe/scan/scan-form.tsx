@@ -1,78 +1,67 @@
 "use client";
 
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
-import { useState } from "react";
-import { PillButton } from "@/components/garderobe";
+import { useRef, useState, useTransition } from "react";
+import { FieldError, PillButton } from "@/components/garderobe";
+import { preparePhoto } from "@/lib/ui/photo";
 import { scanGarmentAction, type ScanResult } from "./actions";
 
-/** 8a, in-store scan: is this worth buying, before you do. */
+/** Takes one photo and answers whether the piece earns its place. */
 export function ScanForm() {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
+  const [isChecking, startChecking] = useTransition();
 
-  async function handleFile(file: File) {
-    setIsScanning(true);
-    setResult(null);
-    const formData = new FormData();
-    formData.append("photo", file);
-    const outcome = await scanGarmentAction(formData);
-    setResult(outcome);
-    setIsScanning(false);
-  }
+  const check = (photo: File) =>
+    startChecking(async () => {
+      setResult(null);
+      const prepared = await preparePhoto(photo, "scan");
+      if (prepared.status === "failed") {
+        setResult({ status: "error", message: prepared.message });
+        return;
+      }
+      const formData = new FormData();
+      formData.append("photo", prepared.file);
+      try {
+        setResult(await scanGarmentAction(formData));
+      } catch {
+        setResult({ status: "error", message: "The photo did not reach us. Check your connection, then try again." });
+      }
+    });
 
   return (
-    <div className="mx-auto max-w-[520px] px-5 py-6 pb-16">
-      <Link href="/wardrobe" className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]">
-        <ChevronLeft size={14} strokeWidth={1.5} />
-        wardrobe
-      </Link>
+    <div className="flex flex-col gap-s32">
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="photo of the piece"
+        className="hidden"
+        onChange={(event) => {
+          const photo = event.target.files?.[0];
+          if (photo) check(photo);
+          event.target.value = "";
+        }}
+      />
+      <PillButton type="button" pending={isChecking} pendingLabel="checking" className="self-start sm:w-auto!" onClick={() => inputRef.current?.click()}>
+        {result?.status === "success" ? "check another piece" : "take or choose a photo"}
+      </PillButton>
 
-      <h1 className="pt-4 text-[30px] font-light leading-[1.05] text-[var(--ink)]">scan it</h1>
-      <p className="pt-2 text-[12.5px] leading-[1.5] text-[var(--slate)]">
-        A photo of a price tag or a garment on the rail, a quick check before you buy. Nothing is
-        saved unless you add it later the normal way.
-      </p>
-
-      <label className="mt-6 flex cursor-pointer flex-col items-center gap-2 rounded-[4px] border border-dashed border-[rgba(30,26,23,.3)] bg-[var(--paper)] px-6 py-10 text-center">
-        <span className="text-[12.5px] text-[var(--slate)]">
-          {isScanning ? "checking…" : "tap to take or choose a photo"}
-        </span>
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          disabled={isScanning}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void handleFile(file);
-            event.target.value = "";
-          }}
-        />
-      </label>
-
-      {result?.status === "error" ? (
-        <p className="mt-6 text-[12.5px] text-[var(--oxblood)]">{result.message}</p>
-      ) : null}
-
-      {result?.status === "success" ? (
-        <div className="mt-6 rounded-[14px] border border-[rgba(30,26,23,.11)] bg-[var(--cream)] p-5 text-center">
-          <p className="text-[21px] font-light leading-[1.25] text-[var(--ink)]">
-            {result.verdict === "buy it"
-              ? "buy it"
-              : result.verdict === "you already own this"
-                ? "you already own this"
-                : "maybe"}
-          </p>
-          <p className="pt-2 text-[12.5px] text-[var(--slate)]">
-            {result.category}, {result.colour}
-            {result.verdict !== "you already own this"
-              ? `, unlocks ${result.unlockCount} look${result.unlockCount === 1 ? "" : "s"}`
-              : ""}
-          </p>
-        </div>
-      ) : null}
+      <div aria-live="polite">
+        {result?.status === "error" ? <FieldError>{result.message}</FieldError> : null}
+        {result?.status === "success" ? (
+          <div className="border-t border-line-section pt-s20">
+            <h2 className="text-section text-ink">{result.verdict}</h2>
+            <p className="pt-s8 text-body text-slate">{describe(result)}</p>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
+}
+
+function describe(result: Extract<ScanResult, { status: "success" }>): string {
+  const piece = `${result.colour} ${result.category}`;
+  if (result.verdict === "you already own this") return `Your wardrobe already has a ${piece} like it.`;
+  return `This ${piece} would make ${result.unlockCount} new ${result.unlockCount === 1 ? "look" : "looks"} with what you own.`;
 }

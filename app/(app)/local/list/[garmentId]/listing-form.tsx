@@ -1,171 +1,117 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { PillButton } from "@/components/garderobe";
-import { addLocalListingPhotoAction, createLocalListingAction } from "@/app/local/actions";
+import { useState, type FormEvent } from "react";
+import { PageHeader, PillButton } from "@/components/garderobe";
+import { FormPage } from "@/components/garderobe/templates";
+import { useSafetyGate, type SafetyRecord } from "@/components/garderobe/local-threads/safety-gate";
+import { showAppToast } from "@/lib/ui/app-toast";
+import { createListingAction } from "../../actions";
+import { ListingFields, useListingFields } from "./listing-fields";
+import { LivePriceGuide } from "./live-price-guide";
+import { PhotoPicker } from "./photo-picker";
+import { useListingPhotos, type WardrobePhoto } from "./use-listing-photos";
 
-interface UploadedPhoto {
-  path: string;
-  previewUrl: string;
-}
+export type ListingFormProps = {
+  piece: { id: string; name: string; size: string | null; wearCount: number };
+  suburb: string;
+  photos: WardrobePhoto[];
+  safety: SafetyRecord;
+};
 
-export function ListingForm({
-  garmentId,
-  suggestedTitle,
-  suggestedSize,
-  wearCount
-}: {
-  garmentId: string;
-  suggestedTitle: string;
-  suggestedSize: string | null;
-  wearCount: number;
-}) {
+export function ListingForm({ piece, suburb, photos: wardrobePhotos, safety }: ListingFormProps) {
   const router = useRouter();
-  const [askDollars, setAskDollars] = useState("");
-  const [description, setDescription] = useState(suggestedTitle);
-  const [size, setSize] = useState(suggestedSize ?? "");
-  const [negotiable, setNegotiable] = useState(true);
-  const [showWearCount, setShowWearCount] = useState(true);
+  const gate = useSafetyGate(safety, {
+    onArrival: true,
+    onLeave: () => router.push(`/wardrobe/${piece.id}`)
+  });
+  const photos = useListingPhotos(piece.id, wardrobePhotos);
+  const fields = useListingFields({
+    askCents: null,
+    condition: null,
+    size: piece.size ?? "",
+    description: "",
+    negotiable: true,
+    showWearCount: true
+  });
+  const { values } = fields;
   const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [listing, setListing] = useState(false);
 
-  async function handlePhotoSelected(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setIsUploadingPhoto(true);
-    setError(null);
-    const previewUrl = URL.createObjectURL(file);
-
-    const result = await addLocalListingPhotoAction(garmentId, file);
-    setIsUploadingPhoto(false);
-
-    if (result.status === "error") {
-      URL.revokeObjectURL(previewUrl);
-      setError(result.message);
-      return;
-    }
-
-    setPhotos((current) => [...current, { path: result.path, previewUrl }]);
-  }
-
-  function removePhoto(path: string) {
-    setPhotos((current) => {
-      const target = current.find((photo) => photo.path === path);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return current.filter((photo) => photo.path !== path);
-    });
-  }
-
-  async function handleSubmit(event: React.FormEvent) {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setIsSubmitting(true);
+    if (listing) return;
+
     setError(null);
+    const required = fields.check();
+    if (!required) return;
 
-    const result = await createLocalListingAction({
-      garment_id: garmentId,
-      ask_cents: Math.round(Number.parseFloat(askDollars || "0") * 100),
-      negotiable,
-      description,
-      photo_uris: photos.map((photo) => photo.path),
-      show_wear_count: showWearCount,
-      size: size || null
-    });
-
-    if (result.status === "error") {
-      setError(result.message);
-      setIsSubmitting(false);
-      return;
+    setListing(true);
+    try {
+      const paths = await photos.collect();
+      if (!paths) return setListing(false);
+      const result = await gate.run(() =>
+        createListingAction({
+          garment_id: piece.id,
+          ask_cents: required.askCents,
+          condition: required.condition,
+          negotiable: values.negotiable,
+          description: values.description.trim(),
+          size: values.size.trim() || null,
+          show_wear_count: values.showWearCount,
+          photo_uris: paths
+        })
+      );
+      if (result?.status === "success") {
+        // The button stays busy until the listing opens, so it cannot be pressed twice.
+        showAppToast({ message: `${piece.name} is up for sale nearby` });
+        router.push(`/local/${result.listingId}`);
+        return;
+      }
+      if (result) setError(result.message);
+    } catch {
+      setError("Garderobe could not be reached. Your details are still here, so try again.");
     }
-
-    router.push(`/local/${result.listingId}`);
-  }
+    setListing(false);
+  };
 
   return (
-    <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
-      <div>
-        <span className="block pb-1 text-[11px] text-[var(--stone)]">
-          photos of it worn (optional — falls back to the piece&apos;s own photos)
-        </span>
-        <div className="flex flex-wrap gap-2">
-          {photos.map((photo) => (
-            <div key={photo.path} className="relative h-20 w-20 overflow-hidden rounded-[5px] border border-[rgba(30,26,23,.22)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photo.previewUrl} alt="" className="h-full w-full object-cover" />
-              <button
-                type="button"
-                onClick={() => removePhoto(photo.path)}
-                className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--ink)] text-[11px] text-[var(--cream)]"
-                aria-label="Remove photo"
-              >
-                ×
-              </button>
-            </div>
-          ))}
-          <label className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-[5px] border border-dashed border-[rgba(30,26,23,.35)] text-[11px] text-[var(--stone)]">
-            {isUploadingPhoto ? "uploading…" : "+ add"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              disabled={isUploadingPhoto}
-              onChange={handlePhotoSelected}
-            />
-          </label>
-        </div>
-      </div>
-      <label>
-        <span className="block pb-1 text-[11px] text-[var(--stone)]">description</span>
-        <textarea
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          rows={3}
-          className="w-full rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none"
-        />
-      </label>
-      <div className="flex gap-3">
-        <label className="flex-1">
-          <span className="block pb-1 text-[11px] text-[var(--stone)]">ask, AUD</span>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            required
-            value={askDollars}
-            onChange={(event) => setAskDollars(event.target.value)}
-            placeholder="45.00"
-            className="w-full rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
+    <>
+      <FormPage
+        form={{ onSubmit: submit, noValidate: true }}
+        header={
+          <PageHeader
+            back={{ href: `/wardrobe/${piece.id}`, label: piece.name }}
+            title="sell it nearby"
+            summary={`People around ${suburb.toLowerCase()} will see it. It stays in your wardrobe until you hand it over.`}
           />
-        </label>
-        <label className="flex-1">
-          <span className="block pb-1 text-[11px] text-[var(--stone)]">size</span>
-          <input
-            value={size}
-            onChange={(event) => setSize(event.target.value)}
-            className="w-full rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none"
-          />
-        </label>
-      </div>
-      <label className="flex items-center gap-2 text-[12.5px] text-[var(--slate)]">
-        <input type="checkbox" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)} />
-        open to offers
-      </label>
-      <label className="flex items-center gap-2 text-[12.5px] text-[var(--slate)]">
-        <input
-          type="checkbox"
-          checked={showWearCount}
-          onChange={(event) => setShowWearCount(event.target.checked)}
+        }
+        error={error}
+        actions={
+          <PillButton type="submit" fullWidth={false} pending={listing} pendingLabel="putting it up">
+            put it up for sale
+          </PillButton>
+        }
+        aside={
+          <>
+            <LivePriceGuide garmentId={piece.id} condition={values.condition} askCents={values.askCents} paused={listing} />
+            <p className="text-body text-slate">
+              You meet the buyer and are paid directly, in cash or by PayID. Garderobe never handles the money and never
+              takes a cut.
+            </p>
+          </>
+        }
+      >
+        <PhotoPicker
+          photos={photos.photos}
+          problem={photos.problem}
+          onAdd={photos.add}
+          onToggle={photos.toggle}
+          onRetry={photos.retry}
         />
-        show wear count ({wearCount}×)
-      </label>
-      {error ? <p className="text-[12.5px] text-[var(--oxblood)]">{error}</p> : null}
-      <PillButton type="submit" disabled={isSubmitting}>
-        {isSubmitting ? "listing…" : "list it locally"}
-      </PillButton>
-    </form>
+        <ListingFields fields={fields} wearCount={piece.wearCount} />
+      </FormPage>
+      {gate.dialogs}
+    </>
   );
 }

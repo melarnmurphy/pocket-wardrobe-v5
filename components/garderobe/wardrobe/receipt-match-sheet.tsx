@@ -1,6 +1,7 @@
 "use client";
 
 import { BottomSheet, SheetAction } from "@/components/garderobe/bottom-sheet";
+import { FieldError } from "@/components/garderobe/field";
 
 type PriceMatchCandidate = { garment_id: string; title: string | null; category: string };
 
@@ -14,32 +15,20 @@ type ReceiptMatchSheetProps = {
 };
 
 /**
- * MODALS.md §3 — "this receipt matches three pieces": the resolver for an
- * ambiguous price. Never pre-selects a candidate (standing rule 5) — every
- * option, including "none of these," is an equally weighted choice.
+ * Asks which piece a price belongs to when several could match. No answer is chosen in
+ * advance, because a wrong price would quietly change that piece's cost per wear.
  */
-export function ReceiptMatchSheet({
-  open,
-  candidates,
-  onClose,
-  onResolve,
-  pending,
-  error
-}: ReceiptMatchSheetProps) {
+export function ReceiptMatchSheet({ open, candidates, onClose, onResolve, pending, error }: ReceiptMatchSheetProps) {
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       title={`this receipt matches ${candidates.length} pieces`}
-      description="It might be the price for one of these already in your wardrobe. Choose which, or add it as something new."
+      description="Choose the piece this price belongs to, or add it as something new."
     >
-      <div>
+      <div aria-busy={pending} className={pending ? "pointer-events-none opacity-45" : ""}>
         {candidates.map((candidate) => (
-          <SheetAction
-            key={candidate.garment_id}
-            last={false}
-            onClick={() => onResolve(candidate.garment_id)}
-          >
+          <SheetAction key={candidate.garment_id} onClick={() => onResolve(candidate.garment_id)}>
             {candidate.title || candidate.category}
           </SheetAction>
         ))}
@@ -47,8 +36,7 @@ export function ReceiptMatchSheet({
           none of these, add as new
         </SheetAction>
       </div>
-      {pending ? <p className="pt-3 text-[11px] text-[var(--stone)]">saving…</p> : null}
-      {error ? <p className="pt-3 text-[11px] text-[var(--oxblood)]">{error}</p> : null}
+      {error ? <FieldError>{error}</FieldError> : null}
     </BottomSheet>
   );
 }

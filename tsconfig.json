@@ -31,7 +31,7 @@
         "./app/(app)/admin/*"
       ],
       "@/app/auth/*": [
-        "./app/(app)/auth/*"
+        "./app/(auth)/auth/*"
       ],
       "@/app/calendar/*": [
         "./app/(app)/calendar/*"
@@ -43,7 +43,7 @@
         "./app/(app)/lookbook/*"
       ],
       "@/app/onboarding/*": [
-        "./app/(app)/onboarding/*"
+        "./app/(auth)/onboarding/*"
       ],
       "@/app/outfits/*": [
         "./app/(app)/outfits/*"

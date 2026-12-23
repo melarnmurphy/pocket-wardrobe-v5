@@ -1,7 +1,7 @@
 /**
- * Wear reminder — notifies an owner when a wearable, non-archived,
- * non-let-go piece hasn't been worn (or has never been worn) in
- * REMINDER_AFTER_DAYS. Re-run daily, but only notifies once per period per
+ * Wear reminder: notifies an owner when a wearable piece hasn't been worn (or has
+ * never been worn) in REMINDER_AFTER_DAYS. Pieces that are archived, deleted, stored
+ * for the season or on the let-go list are skipped. Re-run daily, but only notifies once per period per
  * garment, by checking for an existing "wear reminder" notification on that
  * subject within the window before sending another.
  *
@@ -41,6 +41,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     .select("id,user_id,title,last_worn_at")
     .eq("availability", "wearable")
     .is("archived_at", null)
+    .is("deleted_at", null)
+    .is("seasonally_stored_at", null)
     .is("let_go_reason", null)
     .or(`last_worn_at.is.null,last_worn_at.lt.${cutoff}`);
 

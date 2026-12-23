@@ -14,7 +14,8 @@ import {
 } from "@/lib/domain/outfits/service";
 import type { PlacementInput } from "@/lib/domain/outfits";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
-import { categoryToRole } from "@/lib/domain/outfits/generator";
+import { describeOutfitProblem } from "@/lib/domain/outfits/composition";
+import { garmentRole } from "@/lib/domain/outfits/roles";
 import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
@@ -26,9 +27,8 @@ export async function generateOutfitAction(
   if (!parsed.success) return { error: parsed.error.message };
   try {
     const outfit = await generateOutfitForUser(parsed.data, false);
-    if (outfit.garments.length < 2) {
-      return { error: "Not enough matching garments in your wardrobe. Try a different dress code or add more items." };
-    }
+    const problem = describeOutfitProblem(outfit);
+    if (problem) return { error: problem };
     return { outfit };
   } catch (e) {
     return { error: userFacingError(e, "we couldn't put that look together. try again.") };
@@ -43,7 +43,7 @@ export async function getSwapCandidatesAction(
   try {
     const garments = await listWardrobeGarments();
     return garments.filter(
-      g => categoryToRole(g.category, g.subcategory, g.title) === role && g.id !== excludeGarmentId
+      g => garmentRole(g) === role && g.id !== excludeGarmentId
     );
   } catch {
     return [];

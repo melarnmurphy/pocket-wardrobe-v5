@@ -8,6 +8,7 @@ import {
   createLookbookItemSchema,
   lookbookEntrySchema
 } from "@/lib/domain/lookbook";
+import { signStoragePaths } from "@/lib/domain/wardrobe/signed-urls";
 import type { Json, Tables, TablesInsert } from "@/types/database";
 
 type LookbookEntryRow = Tables<"lookbook_entries">;
@@ -90,7 +91,6 @@ export const listLookbookEntries = cache(async (ctx?: ServiceContext): Promise<L
   const imagePaths = parsedEntries
     .map((entry) => entry.image_path)
     .filter((path): path is string => Boolean(path));
-  const previewUrlsByPath = new Map<string, string | null>();
 
   for (const item of parsedItems) {
     const existing = itemsByEntry.get(item.lookbook_entry_id) ?? [];
@@ -98,21 +98,7 @@ export const listLookbookEntries = cache(async (ctx?: ServiceContext): Promise<L
     itemsByEntry.set(item.lookbook_entry_id, existing);
   }
 
-  if (imagePaths.length) {
-    const { data: signedUrls, error: signedUrlError } = await supabase.storage
-      .from("lookbook-images")
-      .createSignedUrls(imagePaths, 60 * 60);
-
-    if (signedUrlError) {
-      throw new Error(signedUrlError.message);
-    }
-
-    for (const signedUrl of signedUrls) {
-      if (signedUrl.path) {
-        previewUrlsByPath.set(signedUrl.path, signedUrl.signedUrl ?? null);
-      }
-    }
-  }
+  const previewUrlsByPath = await signStoragePaths(supabase, user.id, "lookbook-images", imagePaths);
 
   return parsedEntries.map((entry) => ({
     ...entry,

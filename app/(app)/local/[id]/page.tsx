@@ -1,153 +1,42 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
-import { getLocalListingDetail, incrementListingViews } from "@/lib/domain/local-threads/service";
-import { getOrCreateProfile, getPublicProfile } from "@/lib/domain/profile/service";
-import { hasLiveOfferOrHandover, listMyThreads } from "@/lib/domain/local-threads/threads-service";
-import { AuthenticationError, getRequiredUser } from "@/lib/auth";
-import { AuthRequiredCard } from "@/components/auth-required-card";
-import { CutoutTile } from "@/components/garderobe";
-import { MessageSellerGate } from "@/components/garderobe/local-threads/message-seller-gate";
-import { ManageListing } from "./manage-listing";
+import type { Metadata } from "next";
+import { toSafetyRecord } from "@/components/garderobe/local-threads/person";
+import { getListing, listThreads } from "@/lib/backend";
+import { getOrCreateProfile } from "@/lib/domain/profile/service";
+import { describeLoadFailure } from "../load-failure";
+import { ListingView } from "./listing-view";
 
-function formatMoney(cents: number) {
-  return `A$${(cents / 100).toFixed(0)}`;
-}
+export const metadata: Metadata = { title: "Listing · Garderobe" };
 
-/** 16b / w2b — a listing, with the seller's lookbook photos at full size. */
-export default async function ListingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+/** One piece for sale nearby. The person selling it sees how to manage it instead. */
+export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
   try {
-    const { id } = await params;
-    const viewer = await getRequiredUser();
-    const listing = await getLocalListingDetail(id);
-
-    if (!listing || (listing.status !== "live" && listing.seller_id !== viewer.id)) {
-      notFound();
-    }
-
-    const seller = await getPublicProfile(listing.seller_id);
-    const isSeller = listing.seller_id === viewer.id;
-
-    if (!isSeller) {
-      await incrementListingViews(listing.id);
-    }
-
-    // A buyer's first message is the buyer-side equivalent of the seller's
-    // "list it locally" gate — see MessageSellerGate. Only fetched when the
-    // viewer might actually need it, since a seller viewing their own
-    // listing never sees this form.
-    const viewerProfile = !isSeller ? await getOrCreateProfile() : null;
-
-    const ownershipCheck = isSeller ? await hasLiveOfferOrHandover(listing.id) : null;
-    const counterpart =
-      ownershipCheck?.counterpartUserId ? await getPublicProfile(ownershipCheck.counterpartUserId) : null;
-    // Resolves the specific thread to close on cancel: hasLiveOfferOrHandover only reports
-    // whether a live offer/handover exists and who the counterpart is, not which thread. A
-    // seller could in principle have more than one thread on a listing, so this looks up the
-    // one matching this listing and counterpart rather than guessing.
-    const counterpartThread =
-      ownershipCheck?.counterpartUserId
-        ? (await listMyThreads()).find(
-            (thread) =>
-              thread.listing_id === listing.id && thread.buyer_id === ownershipCheck.counterpartUserId
-          ) ?? null
-        : null;
+    const [detail, profile] = await Promise.all([
+      getListing(id),
+      // Without the profile the safety questions are asked again, and the listing still opens.
+      getOrCreateProfile().catch(() => null)
+    ]);
+    const openThreads = detail.is_mine
+      ? (await listThreads().catch(() => [])).filter(
+          (thread) => thread.listing_id === id && ["open", "handover arranged"].includes(thread.state)
+        )
+      : [];
 
     return (
-      <div className="mx-auto max-w-[560px] px-5 py-6 pb-16">
-        <Link href="/local/nearby" className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]">
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          resale
-        </Link>
-
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          {listing.photo_uris.length ? (
-            listing.photo_uris.map((uri) => <CutoutTile key={uri} src={uri} alt={listing.description} />)
-          ) : (
-            <CutoutTile src={null} alt={listing.description} />
-          )}
-        </div>
-
-        <div className="pt-5">
-          <div className="text-[26px] font-light leading-[1.2] text-[var(--ink)]">
-            {formatMoney(listing.ask_cents)}
-            {listing.negotiable ? (
-              <span className="pl-2 text-[12px] font-normal text-[var(--stone)]">or make an offer</span>
-            ) : null}
-          </div>
-          <p className="pt-2 text-[12.5px] leading-[1.5] text-[var(--slate)]">{listing.description}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {listing.size ? (
-              <span className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]">
-                size {listing.size}
-              </span>
-            ) : null}
-            <span className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]">
-              {listing.suburb}
-            </span>
-            {listing.show_wear_count && listing.wear_count_at_listing !== null ? (
-              <span className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]">
-                worn {listing.wear_count_at_listing}×
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        <section className="mt-8 border-t border-[rgba(30,26,23,.14)] pt-6">
-          <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-            seller
-          </p>
-          {seller ? (
-            <div>
-              <p className="text-[17px] text-[var(--ink)]">{seller.localName || "a Garderobe user"}</p>
-              {seller.suburb ? (
-                <p className="pt-1 text-[12.5px] text-[var(--stone)]">{seller.suburb}</p>
-              ) : null}
-              <div className="mt-3 flex gap-2">
-                <span className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]">
-                  {seller.handoverCount} handovers
-                </span>
-                <span className="rounded-[100px] bg-[rgba(30,26,23,.07)] px-3 py-[7px] text-[11px] text-[var(--slate)]">
-                  {seller.listedCount} listed
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p className="text-[12.5px] text-[var(--stone)]">seller details unavailable</p>
-          )}
-        </section>
-
-        {!isSeller && listing.status === "live" && viewerProfile ? (
-          <section className="mt-8 border-t border-[rgba(30,26,23,.14)] pt-6">
-            <MessageSellerGate
-              listingId={listing.id}
-              ageConfirmed={Boolean(viewerProfile.age_confirmed_at)}
-              ageDeclined={Boolean(viewerProfile.age_declined_at)}
-              safetyBriefSeen={Boolean(viewerProfile.local_safety_brief_seen_at)}
-            />
-          </section>
-        ) : isSeller && ownershipCheck ? (
-          <ManageListing
-            listingId={listing.id}
-            hasOffer={ownershipCheck.hasOffer}
-            hasHandover={ownershipCheck.hasHandover}
-            counterpartName={counterpart?.localName ?? null}
-            counterpartThreadId={counterpartThread?.id ?? null}
-          />
-        ) : null}
-      </div>
+      <ListingView
+        detail={detail}
+        openThreads={openThreads}
+        safety={profile ? toSafetyRecord(profile) : { ageConfirmed: false, ageDeclined: false, briefSeen: false }}
+      />
     );
   } catch (error) {
-    if (error instanceof AuthenticationError) {
-      return (
-        <AuthRequiredCard
-          next="/local/nearby"
-          title="Sign in with Supabase to view this listing."
-          description="This page reads user-owned and cross-user tables protected by RLS, so it requires an authenticated Supabase session."
-        />
-      );
-    }
-
-    throw error;
+    return describeLoadFailure(error, {
+      next: `/local/${id}`,
+      signedOutTitle: "sign in to see this piece",
+      what: "this listing",
+      goneTitle: "this listing has gone",
+      goneDescription: "It has sold, or the seller has taken it down. There may be something like it close by."
+    });
   }
 }

@@ -1,167 +1,150 @@
 "use client";
 
-import Link from "next/link";
-import type { Route } from "next";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { saveTodayOutfitAction, suggestTodayOutfitWithWeatherAction } from "@/app/wardrobe/today-actions";
+import { FieldError, PillButton, PillLink } from "@/components/garderobe";
+import { PageSection } from "@/components/garderobe/templates";
+import { LookNotes } from "@/components/outfits/look-notes";
+import { LookPieces } from "@/components/outfits/look-pieces";
+import { fetchWeather, locatePerson } from "@/components/outfits/weather-client";
 import { chipsFromOutfit, ReasonStrip } from "@/components/reason-strip";
 import type { GeneratedOutfit } from "@/lib/domain/outfits";
-import { isRoleCompleteOutfit } from "@/lib/domain/outfits/role-complete";
-import { saveTodayOutfitAction, suggestTodayOutfitWithWeatherAction } from "@/app/wardrobe/today-actions";
+import { buildOutfitExplanation } from "@/lib/domain/outfits/explanation";
+import { describeMissing, hasBase, missingRoles } from "@/lib/domain/outfits/composition";
+import { toDateIso } from "@/lib/domain/outfits/week-plan";
+import { showAppToast } from "@/lib/ui/app-toast";
 
-const EMPTY_COPY = "Add a few more pieces";
-
-export function TodayOutfitCard({
-  outfit,
-  extraChips,
-  compact = false
-}: {
+type TodayOutfitCardProps = {
   outfit: GeneratedOutfit;
   extraChips?: string[];
+  /** For a page that already has a main action. */
   compact?: boolean;
-}) {
-  const [liveOutfit, setLiveOutfit] = useState<GeneratedOutfit | null>(null);
-  const [weatherLabel, setWeatherLabel] = useState<string | null>(null);
-  const [weatherStatus, setWeatherStatus] = useState<"idle" | "loading" | "error">("idle");
-  const activeOutfit = liveOutfit ?? outfit;
+};
 
-  async function useTodaysWeather() {
-    if (!("geolocation" in navigator)) {
-      setWeatherStatus("error");
-      return;
+/** The suggested look for today, which can be matched to the weather outside. */
+export function TodayOutfitCard({ outfit, extraChips, compact = false }: TodayOutfitCardProps) {
+  const [matched, setMatched] = useState<{ outfit: GeneratedOutfit; weather: string } | null>(null);
+  const [pending, setPending] = useState<"weather" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const shown = matched?.outfit ?? outfit;
+
+  async function matchToWeather() {
+    setPending("weather");
+    setError(null);
+    try {
+      const forecast = await fetchWeather(await locatePerson());
+      const result = await suggestTodayOutfitWithWeatherAction(forecast.profile);
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setIsSaved(false);
+      setMatched({
+        outfit: result.outfit,
+        weather: `${forecast.profile_label} in ${forecast.location_label}`
+      });
+    } catch (weatherError) {
+      setError(
+        weatherError instanceof Error ? weatherError.message : "We couldn't load the forecast. Try again."
+      );
+    } finally {
+      setPending(null);
     }
+  }
 
-    setWeatherStatus("loading");
+  async function save() {
+    setPending("save");
+    setError(null);
+    try {
+      await saveTodayOutfitAction(toFormData(shown, new Date()));
+      setIsSaved(true);
+      showAppToast({ tone: "success", message: "Your look is saved to the calendar." });
+    } catch {
+      setError("We couldn't save this look. Try again.");
+    } finally {
+      setPending(null);
+    }
+  }
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const params = new URLSearchParams({
-            latitude: String(position.coords.latitude),
-            longitude: String(position.coords.longitude)
-          });
-          const response = await fetch(`/api/weather/local?${params.toString()}`);
-          const body = (await response.json()) as {
-            weather_context?: { profile_label: string; location_label: string };
-            error?: string;
-          };
-
-          if (!response.ok || !body.weather_context) {
-            setWeatherStatus("error");
-            return;
-          }
-
-          const result = await suggestTodayOutfitWithWeatherAction(
-            body.weather_context.profile_label
-          );
-
-          if ("outfit" in result) {
-            setLiveOutfit(result.outfit);
-            setWeatherLabel(
-              `${body.weather_context.profile_label} in ${body.weather_context.location_label}`
-            );
-            setWeatherStatus("idle");
-          } else {
-            setWeatherStatus("error");
-          }
-        } catch {
-          setWeatherStatus("error");
-        }
-      },
-      () => setWeatherStatus("error"),
-      { timeout: 8000 }
+  if (!hasBase(shown.garments)) {
+    return (
+      <PageSection title="what to wear today">
+        <p className="text-statement text-ink">
+          Today&rsquo;s look still needs {describeMissing(missingRoles(shown.garments))}. Nothing in your wardrobe
+          is free and right for an ordinary day.
+        </p>
+        <div className="pt-s20">
+          <PillLink
+            href="/wardrobe?create=1"
+            variant={compact ? "secondary" : "primary"}
+            fullWidth={false}
+          >
+            add a piece
+          </PillLink>
+        </div>
+      </PageSection>
     );
   }
 
-  const localNow = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return { localDate: `${y}-${m}-${d}`, localHour: now.getHours() };
-  }, []);
-
-  const complete = isRoleCompleteOutfit(activeOutfit.garments);
-  const firstGarmentId = activeOutfit.garments[0]?.id;
-  const chips = chipsFromOutfit(activeOutfit, extraChips);
-  const titles = activeOutfit.garments
-    .map((garment) => garment.title?.trim() || garment.category)
-    .join(" · ");
-
   return (
-    <section className={`${compact ? "p-5" : "pb-8 md:pb-10"} border-b border-[var(--line)]`}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="pw-kicker">Wear this</p>
-        <button
-          type="button"
-          onClick={useTodaysWeather}
-          disabled={weatherStatus === "loading"}
-          className="text-[11px] uppercase tracking-[.14em] text-[var(--oxblood,var(--accent))] underline disabled:opacity-50"
-        >
-          {weatherStatus === "loading" ? "checking the sky…" : "use today's weather"}
-        </button>
+    <PageSection title="what to wear today">
+      <div className="grid gap-s32 md:grid-cols-12 md:gap-x-s46">
+        <div className="min-w-0 md:col-span-7">
+          <LookPieces garments={shown.garments} />
+          <LookNotes outfit={shown} />
+        </div>
+        <div className="flex flex-col gap-s20 md:col-span-5">
+          <ReasonStrip chips={chipsFromOutfit(shown, extraChips)} />
+          {matched ? <p className="text-body text-slate">Chosen for {matched.weather}.</p> : null}
+          <div className="flex flex-wrap items-center gap-s8">
+            <PillButton
+              type="button"
+              variant={compact ? "secondary" : "primary"}
+              fullWidth={false}
+              onClick={save}
+              pending={pending === "save"}
+              pendingLabel="saving"
+              disabled={isSaved || pending === "weather"}
+            >
+              {isSaved ? "saved" : "wear this"}
+            </PillButton>
+            <PillButton
+              type="button"
+              variant="secondary"
+              fullWidth={false}
+              onClick={matchToWeather}
+              pending={pending === "weather"}
+              pendingLabel="checking"
+              disabled={pending === "save"}
+            >
+              match the weather
+            </PillButton>
+          </div>
+          {error ? <FieldError>{error}</FieldError> : null}
+        </div>
       </div>
-      {weatherLabel ? (
-        <p className="mt-2 text-[11px] text-[var(--muted)]">{weatherLabel}</p>
-      ) : weatherStatus === "error" ? (
-        <p className="mt-2 text-[11px] text-[var(--muted)]">
-          couldn&apos;t read the weather — allow location and try again
-        </p>
-      ) : null}
-      {complete ? (
-        <>
-          <h2
-            className={`mt-3 font-semibold tracking-[-0.04em] ${compact ? "text-xl" : "text-2xl md:text-3xl"}`}
-          >
-            {titles}
-          </h2>
-          <div className="mt-4">
-            <ReasonStrip chips={chips} />
-          </div>
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <form action={saveTodayOutfitAction}>
-              <input type="hidden" name="local_date" value={localNow.localDate} />
-              <input type="hidden" name="local_hour" value={String(localNow.localHour)} />
-              <input
-                type="hidden"
-                name="garments"
-                value={JSON.stringify(
-                  activeOutfit.garments.map((garment) => ({
-                    garment_id: garment.id,
-                    role: garment.role
-                  }))
-                )}
-              />
-              <input type="hidden" name="title" value={titles.slice(0, 200)} />
-              {activeOutfit.explanation ? (
-                <input type="hidden" name="explanation" value={activeOutfit.explanation} />
-              ) : null}
-              <input
-                type="hidden"
-                name="explanation_json"
-                value={JSON.stringify({
-                  firedRules: activeOutfit.firedRules,
-                  insights: activeOutfit.insights
-                })}
-              />
-              <button type="submit" className="pw-button-primary">
-                Wear this
-              </button>
-            </form>
-            {firstGarmentId ? (
-              <Link
-                href={`/outfits?item=${encodeURIComponent(firstGarmentId)}` as Route}
-                className="pw-button-secondary"
-              >
-                See why
-              </Link>
-            ) : null}
-          </div>
-        </>
-      ) : (
-        <p className={`mt-3 font-semibold tracking-[-0.04em] ${compact ? "text-xl" : "text-2xl"}`}>
-          {EMPTY_COPY}
-        </p>
-      )}
-    </section>
+    </PageSection>
   );
+}
+
+/** The date comes from the person's device, because the look is for their day. */
+function toFormData(outfit: GeneratedOutfit, now: Date): FormData {
+  const formData = new FormData();
+  formData.set("local_date", toDateIso(now));
+  formData.set("local_hour", String(now.getHours()));
+  formData.set(
+    "garments",
+    JSON.stringify(outfit.garments.map((garment) => ({ garment_id: garment.id, role: garment.role })))
+  );
+  formData.set(
+    "title",
+    outfit.garments
+      .map((garment) => garment.title?.trim() || garment.category)
+      .join(", ")
+      .slice(0, 200)
+  );
+  if (outfit.explanation) formData.set("explanation", outfit.explanation);
+  formData.set("explanation_json", JSON.stringify(buildOutfitExplanation(outfit)));
+  return formData;
 }

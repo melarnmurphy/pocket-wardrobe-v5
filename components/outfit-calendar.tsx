@@ -3,21 +3,37 @@
 import { useMemo, useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { OutfitWithItems } from "@/lib/domain/outfits";
-import { buildMonthGrid, bucketOutfitsByDate, pickHeroImage } from "@/lib/domain/outfits/calendar";
+import {
+  buildMonthGrid,
+  bucketOutfitsByDate,
+  pickHeroImage,
+  type DayCell
+} from "@/lib/domain/outfits/calendar";
 import type { WearDayEntry } from "@/lib/domain/wear-events/service";
 import { planOutfitForDateAction, unplanOutfitAction } from "@/app/calendar/actions";
+import { CutoutTile, HairlineListRow, PageHeader, PillButton, PillLink } from "@/components/garderobe";
 import { showAppToast } from "@/lib/ui/app-toast";
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"
+  "january", "february", "march", "april", "may", "june",
+  "july", "august", "september", "october", "november", "december"
 ];
+const THUMBNAILS_PER_DAY = 3;
 
-function outfitChips(outfit: OutfitWithItems): string[] {
-  return outfit.items.map((it) => it.garment.category);
+/** Names a day such as "saturday 22 august". It reads the key as UTC, so the day never shifts. */
+function describeDate(dateKey: string) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const weekday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+  const names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  return `${names[weekday]} ${day} ${MONTHS[month - 1]}`;
 }
 
+function plural(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** w3h: what was worn and what is planned, a month at a time, with the chosen day beside it. */
 export function OutfitCalendar({
   outfits,
   todayKey,
@@ -27,201 +43,300 @@ export function OutfitCalendar({
   todayKey: string;
   wearsByDate?: Map<string, WearDayEntry[]>;
 }) {
-  const [year, month] = todayKey.split("-").map(Number); // month is 1-based
-  const [viewYear, setViewYear] = useState(year);
-  const [viewMonth, setViewMonth] = useState(month);
-  const [selected, setSelected] = useState<string | null>(todayKey);
-  const [isPending, startTransition] = useTransition();
+  const [todayYear, todayMonth] = todayKey.split("-").map(Number); // month is 1-based
+  const [viewYear, setViewYear] = useState(todayYear);
+  const [viewMonth, setViewMonth] = useState(todayMonth);
+  const [selected, setSelected] = useState(todayKey);
 
   const byDate = useMemo(() => bucketOutfitsByDate(outfits), [outfits]);
-  const grid = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+  const days = useMemo(() => buildMonthGrid(viewYear, viewMonth).weeks.flat(), [viewYear, viewMonth]);
 
   function shiftMonth(delta: number) {
-    let m = viewMonth + delta;
-    let y = viewYear;
-    if (m < 1) { m = 12; y -= 1; }
-    if (m > 12) { m = 1; y += 1; }
-    setViewMonth(m);
-    setViewYear(y);
+    const shifted = viewYear * 12 + (viewMonth - 1) + delta;
+    setViewYear(Math.floor(shifted / 12));
+    setViewMonth((shifted % 12) + 1);
   }
 
-  function plan(outfitId: string, date: string) {
-    startTransition(async () => {
-      const res = await planOutfitForDateAction(outfitId, date);
-      showAppToast(
-        res.status === "success"
-          ? { message: "Outfit planned.", tone: "success" }
-          : { message: res.message, tone: "error" }
-      );
-    });
-  }
-  function unplan(outfitId: string) {
-    startTransition(async () => {
-      const res = await unplanOutfitAction(outfitId);
-      showAppToast(
-        res.status === "success"
-          ? { message: "Plan removed.", tone: "success" }
-          : { message: res.message, tone: "error" }
-      );
-    });
+  function goToToday() {
+    setViewYear(todayYear);
+    setViewMonth(todayMonth);
+    setSelected(todayKey);
   }
 
-  const selectedOutfit = selected ? byDate.get(selected) : undefined;
-  const selectedWears = selected ? wearsByDate.get(selected) ?? [] : [];
-  const unplanned = outfits.filter((o) => !o.planned_for);
+  const wearsThisMonth = days.flatMap((cell) => (cell ? [wearsByDate.get(cell.date) ?? []] : []));
+  const daysRecorded = wearsThisMonth.filter((wears) => wears.length > 0).length;
+  const piecesWorn = new Set(wearsThisMonth.flat().map((wear) => wear.garmentId)).size;
 
   return (
-    <div className="mx-auto w-full max-w-2xl">
-      <div className="flex items-center justify-between">
-        <button onClick={() => shiftMonth(-1)} aria-label="Previous month"
-          className="rounded-full p-2" style={{ border: "1px solid var(--line)" }}>
-          <ChevronLeft size={18} />
-        </button>
-        <h2 className="italic" style={{ fontFamily: "var(--font-display), serif", fontSize: "1.6rem" }}>
-          {MONTHS[viewMonth - 1]} {viewYear}
-        </h2>
-        <button onClick={() => shiftMonth(1)} aria-label="Next month"
-          className="rounded-full p-2" style={{ border: "1px solid var(--line)" }}>
-          <ChevronRight size={18} />
-        </button>
-      </div>
+    <>
+      <PageHeader
+        title={`${MONTHS[viewMonth - 1]} ${viewYear}`}
+        summary={
+          daysRecorded > 0
+            ? `${plural(daysRecorded, "day")} recorded · ${plural(piecesWorn, "piece")} worn`
+            : "Nothing recorded this month."
+        }
+        actions={
+          <>
+            <MonthButton label="previous month" onClick={() => shiftMonth(-1)}>
+              <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+            </MonthButton>
+            <PillButton type="button" size="compact" variant="secondary" fullWidth={false} onClick={goToToday}>
+              today
+            </PillButton>
+            <MonthButton label="next month" onClick={() => shiftMonth(1)}>
+              <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+            </MonthButton>
+          </>
+        }
+      />
 
-      <div className="mt-6 grid grid-cols-7 gap-1 text-center">
-        {WEEKDAYS.map((w) => (
-          <div key={w} className="text-[0.7rem] font-semibold uppercase"
-            style={{ color: "var(--muted)", letterSpacing: "0.12em" }}>{w}</div>
-        ))}
-        {grid.weeks.flat().map((cell, i) => {
-          if (!cell) return <div key={`b${i}`} />;
-          const dayOutfit = byDate.get(cell.date);
-          const dayWears = wearsByDate.get(cell.date) ?? [];
-          const hero = dayOutfit ? pickHeroImage(dayOutfit) : null;
-          const isToday = cell.date === todayKey;
-          const isSel = cell.date === selected;
-          return (
-            <button
-              key={cell.date}
-              onClick={() => setSelected(cell.date)}
-              className="relative aspect-square overflow-hidden rounded-[4px] text-sm"
-              style={{
-                border: isSel ? "1px solid var(--accent)" : "1px solid var(--line)",
-                fontWeight: isToday ? 700 : 400
-              }}
-            >
-              {hero && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover" />
-              )}
-              <span
-                className="absolute left-1 top-1 rounded px-1"
-                style={hero ? { background: "rgba(0,0,0,0.55)", color: "#fff" } : undefined}
-              >
-                {cell.day}
+      <div className="grid gap-s32 pt-s32 lg:grid-cols-12 lg:gap-s46">
+        <div className="min-w-0 lg:col-span-8">
+          <div aria-hidden="true" className="grid grid-cols-7 gap-s4 pb-s8 md:gap-s8">
+            {WEEKDAYS.map((weekday) => (
+              <span key={weekday} className="text-meta text-ink-meta">
+                {weekday}
               </span>
-              {dayOutfit && !hero && (
-                <span className="absolute bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full"
-                  style={{ background: "var(--accent)" }} />
-              )}
-              {dayWears.length ? (
-                <span
-                  className="absolute right-1 top-1 rounded-full px-1 text-[0.6rem] font-semibold"
-                  style={{ background: "var(--oxblood, var(--accent))", color: "#fff" }}
-                >
-                  {dayWears.length}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-
-      {selected && (
-        <div className="mt-6 border-t border-[var(--line)] pt-6">
-          <p className="text-[0.72rem] font-semibold uppercase"
-            style={{ color: "var(--muted)", letterSpacing: "0.2em" }}>{selected}</p>
-
-          {selectedWears.length ? (
-            <div className="mt-3">
-              <p className="text-[0.72rem] font-semibold uppercase" style={{ color: "var(--muted)", letterSpacing: "0.16em" }}>
-                what you actually wore
-              </p>
-              <div className="mt-2 flex gap-2 overflow-x-auto">
-                {selectedWears.map((wear, index) => (
-                  <div key={`${wear.garmentId}-${index}`} className="flex w-16 shrink-0 flex-col items-center gap-1">
-                    <div className="h-16 w-16 overflow-hidden rounded-[4px]" style={{ border: "1px solid var(--line)" }}>
-                      {wear.previewUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={wear.previewUrl} alt={wear.title ?? wear.category} className="h-full w-full object-cover" />
-                      ) : null}
-                    </div>
-                    <span className="text-center text-[0.62rem]" style={{ color: "var(--muted)" }}>
-                      {wear.category}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {selectedOutfit ? (
-            <div className="mt-3">
-              <p className="text-lg" style={{ fontFamily: "var(--font-display), serif" }}>
-                {selectedOutfit.title ?? "Planned outfit"}
-              </p>
-              <div className="mt-3 flex gap-2 overflow-x-auto">
-                {selectedOutfit.items.map((it) => (
-                  <div key={it.id} className="flex w-16 shrink-0 flex-col items-center gap-1">
-                    <div className="h-16 w-16 overflow-hidden rounded-[4px]"
-                      style={{ border: "1px solid var(--line)" }}>
-                      {it.garment.preview_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={it.garment.preview_url} alt={it.garment.title ?? it.garment.category}
-                          className="h-full w-full object-cover" />
-                      ) : null}
-                    </div>
-                    <span className="text-center text-[0.62rem]" style={{ color: "var(--muted)" }}>
-                      {it.garment.category}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <button
-                disabled={isPending}
-                onClick={() => unplan(selectedOutfit.id)}
-                className="mt-4 rounded-full px-4 py-2 text-[0.74rem] font-semibold uppercase"
-                style={{ border: "1px solid var(--line)", letterSpacing: "0.14em" }}>
-                Remove from this day
-              </button>
-            </div>
-          ) : (
-            <div className="mt-3">
-              <p style={{ color: "var(--muted)" }}>No outfit planned. Choose a saved outfit:</p>
-              {unplanned.length === 0 ? (
-                <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
-                  No unplanned saved outfits — save one in the planner first.
-                </p>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-s4 md:gap-s8">
+            {days.map((cell, index) =>
+              cell ? (
+                <DayButton
+                  key={cell.date}
+                  cell={cell}
+                  planned={byDate.get(cell.date)}
+                  wears={wearsByDate.get(cell.date) ?? []}
+                  isToday={cell.date === todayKey}
+                  isSelected={cell.date === selected}
+                  onSelect={() => setSelected(cell.date)}
+                />
               ) : (
-                <ul className="mt-3 space-y-2">
-                  {unplanned.map((o) => (
-                    <li key={o.id}>
-                      <button
-                        disabled={isPending}
-                        onClick={() => plan(o.id, selected)}
-                        className="w-full rounded-[4px] px-4 py-3 text-left"
-                        style={{ border: "1px solid var(--line)" }}>
-                        <span className="text-sm font-medium">{o.title ?? "Saved outfit"}</span>
-                        <span className="ml-2 text-[0.72rem]" style={{ color: "var(--muted)" }}>
-                          {outfitChips(o).join(" · ")}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+                <span key={`blank-${index}`} />
+              )
+            )}
+          </div>
+        </div>
+
+        <aside className="min-w-0 lg:col-span-4">
+          <div className="lg:sticky lg:top-s32">
+            <DayDetail
+              date={selected}
+              planned={byDate.get(selected)}
+              wears={wearsByDate.get(selected) ?? []}
+              outfits={outfits}
+            />
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function MonthButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="press flex size-11 items-center justify-center rounded-pill border border-line-control text-ink hover:border-ink"
+    >
+      {children}
+    </button>
+  );
+}
+
+function DayButton({
+  cell,
+  planned,
+  wears,
+  isToday,
+  isSelected,
+  onSelect
+}: {
+  cell: DayCell;
+  planned: OutfitWithItems | undefined;
+  wears: WearDayEntry[];
+  isToday: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
+}) {
+  const plannedImage = planned ? pickHeroImage(planned) : null;
+  // What was worn is a record, so it takes the place of what was planned.
+  const thumbnails: { key: string; src: string | null }[] = wears.length
+    ? wears.slice(0, THUMBNAILS_PER_DAY).map((wear, index) => ({ key: `${wear.garmentId}-${index}`, src: wear.previewUrl }))
+    : planned
+      ? [{ key: planned.id, src: plannedImage }]
+      : [];
+
+  const label = [
+    describeDate(cell.date),
+    isToday ? "today" : null,
+    wears.length ? `${plural(wears.length, "piece")} worn` : null,
+    planned ? "outfit planned" : null
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={isSelected}
+      onClick={onSelect}
+      className={[
+        "press flex aspect-[.7] min-w-0 flex-col justify-between rounded-control border p-s4 text-left text-meta md:aspect-square md:p-s8",
+        isSelected ? "border-oxblood text-oxblood shadow-[inset_0_0_0_1px_var(--color-oxblood)]" : "text-slate hover:border-ink",
+        !isSelected && planned && !wears.length ? "border-dashed border-line-control" : "",
+        !isSelected && !(planned && !wears.length) ? "border-line-section" : "",
+        isToday ? "bg-paper font-semibold" : ""
+      ].join(" ")}
+    >
+      <span className="flex w-full items-baseline justify-between gap-s4">
+        {cell.day}
+        {isToday ? <span className="hidden font-normal text-oxblood md:inline">today</span> : null}
+        {!isToday && planned && !wears.length ? <span className="hidden text-ink-meta md:inline">planned</span> : null}
+      </span>
+      <span className="flex w-full gap-s4">
+        {thumbnails.map((thumbnail, index) => (
+          <CutoutTile
+            key={thumbnail.key}
+            src={thumbnail.src}
+            alt=""
+            sizes="40px"
+            className={index === 0 ? "w-full max-w-[26px] md:max-w-[30px]" : "hidden w-full max-w-[30px] md:block"}
+          />
+        ))}
+      </span>
+    </button>
+  );
+}
+
+function DayDetail({
+  date,
+  planned,
+  wears,
+  outfits
+}: {
+  date: string;
+  planned: OutfitWithItems | undefined;
+  wears: WearDayEntry[];
+  outfits: OutfitWithItems[];
+}) {
+  const [isPending, startTransition] = useTransition();
+  const unplanned = outfits.filter((outfit) => !outfit.planned_for);
+
+  function plan(outfitId: string) {
+    if (isPending) return;
+    startTransition(async () => {
+      const result = await planOutfitForDateAction(outfitId, date);
+      showAppToast(
+        result.status === "success"
+          ? { message: "Outfit planned.", tone: "success" }
+          : { message: result.message, tone: "error" }
+      );
+    });
+  }
+
+  function unplan(outfitId: string) {
+    startTransition(async () => {
+      const result = await unplanOutfitAction(outfitId);
+      showAppToast(
+        result.status === "success"
+          ? { message: "Plan removed.", tone: "success" }
+          : { message: result.message, tone: "error" }
+      );
+    });
+  }
+
+  return (
+    <section aria-live="polite" className="border-t border-line-section pt-s20 lg:border-0 lg:pt-0">
+      <h2 className="text-section text-ink">{describeDate(date)}</h2>
+
+      {wears.length > 0 ? (
+        <div className="pt-s20">
+          <h3 className="pb-s8 text-body text-slate">what you wore</h3>
+          <PieceStrip
+            pieces={wears.map((wear, index) => ({
+              key: `${wear.garmentId}-${index}`,
+              src: wear.previewUrl,
+              name: wear.title ?? wear.category
+            }))}
+          />
+        </div>
+      ) : null}
+
+      {planned ? (
+        <div className="pt-s20">
+          <h3 className="pb-s8 text-body text-slate">planned: {planned.title ?? "an outfit"}</h3>
+          <PieceStrip
+            pieces={planned.items.map((item) => ({
+              key: item.id,
+              src: item.garment.preview_url ?? null,
+              name: item.garment.title ?? item.garment.category
+            }))}
+          />
+          <div className="pt-s20">
+            <PillButton
+              type="button"
+              size="compact"
+              variant="secondary"
+              fullWidth={false}
+              pending={isPending}
+              pendingLabel="removing"
+              onClick={() => unplan(planned.id)}
+            >
+              remove from this day
+            </PillButton>
+          </div>
+        </div>
+      ) : unplanned.length > 0 ? (
+        <div className="pt-s20">
+          <h3 className="text-body text-slate">plan one of your saved outfits</h3>
+          <ul>
+            {unplanned.map((outfit, index) => (
+              <li key={outfit.id}>
+                <button
+                  type="button"
+                  aria-disabled={isPending || undefined}
+                  onClick={() => plan(outfit.id)}
+                  className="group/row w-full text-left aria-disabled:opacity-45"
+                >
+                  <HairlineListRow
+                    last={index === unplanned.length - 1}
+                    title={outfit.title ?? "saved outfit"}
+                    meta={outfit.items.map((item) => item.garment.category).join(", ")}
+                    trailing={<span className="text-body text-oxblood">plan it</span>}
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="pt-s20">
+          <p className="pb-s20 text-body text-slate">
+            Nothing is planned. Save an outfit first, and it will be ready to plan here.
+          </p>
+          <PillLink href="/outfits" size="compact" variant="secondary" fullWidth={false}>
+            build an outfit
+          </PillLink>
         </div>
       )}
-    </div>
+    </section>
+  );
+}
+
+function PieceStrip({ pieces }: { pieces: { key: string; src: string | null; name: string }[] }) {
+  return (
+    <ul className="grid grid-cols-4 gap-s8 md:grid-cols-6 lg:grid-cols-3">
+      {pieces.map((piece) => (
+        <li key={piece.key} className="min-w-0">
+          <CutoutTile src={piece.src} alt="" />
+          <span className="block truncate pt-s4 text-meta text-ink-meta">{piece.name}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

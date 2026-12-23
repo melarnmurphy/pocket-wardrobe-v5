@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { Dialog } from "@/components/garderobe/dialog";
+import { Field } from "@/components/garderobe/field";
 import type { AccountActionState } from "@/app/account/photos-actions";
 
 type CloseAccountDialogProps = {
@@ -55,18 +56,14 @@ export function CloseAccountDialog({
         confirmDisabled={confirmation.trim().toLowerCase() !== "close"}
         onConfirm={() => formRef.current?.requestSubmit()}
       >
-        <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-[var(--stone)]">type close to confirm</span>
-          <input
-            aria-label="type close to confirm"
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-            className="rounded-[5px] border border-[rgba(30,26,23,.22)] bg-transparent px-3 py-2 text-[14px] text-[var(--ink)] outline-none"
-          />
-        </label>
-        {state.status === "error" ? (
-          <p className="pt-2 text-[11px] text-[var(--oxblood)]">{state.message}</p>
-        ) : null}
+        <Field
+          label="type close to confirm"
+          autoComplete="off"
+          autoCapitalize="none"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          error={state.status === "error" ? state.message : null}
+        />
       </Dialog>
       <form ref={formRef} action={formAction} className="hidden">
         <input type="hidden" name="confirmation" value={confirmation} />

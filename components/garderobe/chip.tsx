@@ -1,31 +1,44 @@
+import Link from "next/link";
+import type { Route } from "next";
 import type { ButtonHTMLAttributes } from "react";
 
-type ChipVariant = "available" | "selected" | "applied" | "add" | "good-news";
+export type ChipVariant = "available" | "selected" | "applied" | "add" | "good-news";
 
-type ChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+export type ChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ChipVariant;
+  /** For a chip that turns on and off. Sets the look and tells assistive technology the state. */
+  pressed?: boolean;
+  /** Renders a link, for a filter held in the page address. */
+  href?: string;
 };
 
 const VARIANT_CLASSES: Record<ChipVariant, string> = {
-  available: "border border-[rgba(30,26,23,.2)] text-[var(--slate)]",
-  selected: "bg-[var(--ink)] text-[var(--cream)]",
-  applied: "border border-[rgba(109,42,36,.22)] bg-[#f0e6e2] text-[var(--oxblood)]",
-  add: "border border-dashed border-[rgba(30,26,23,.3)] text-[var(--stone)]",
-  "good-news": "bg-[var(--blush)] text-[var(--blush-ink)]"
+  available: "border border-line-control text-slate hover:border-ink hover:text-ink",
+  selected: "border border-ink bg-ink font-medium text-cream hover:text-cream",
+  applied: "border border-oxblood/40 bg-[#f0e6e2] font-medium text-oxblood",
+  add: "border border-dashed border-line-control text-ink-meta hover:text-ink",
+  "good-news": "border border-blush bg-blush font-medium text-blush-ink"
 };
 
-/** The chip primitive: pill, 7×12 padding, text centred. */
-export function Chip({ variant = "available", className = "", children, ...props }: ChipProps) {
+/** Shared by Chip and SegmentedChips. Touch screens get a 44px target. */
+export const CHIP_SHAPE =
+  "inline-flex min-h-8 items-center justify-center rounded-pill px-3 py-[6px] text-meta press pointer-coarse:min-h-11";
+
+/** A chip can be pressed. Use Tag for a fact that cannot. */
+export function Chip({ variant, pressed, href, className = "", children, ...props }: ChipProps) {
+  const look = variant ?? (pressed ? "selected" : "available");
+  const classes = [CHIP_SHAPE, VARIANT_CLASSES[look], "disabled:pointer-events-none disabled:opacity-45", className].join(" ");
+
+  if (href !== undefined) {
+    return (
+      <Link href={href as Route} aria-current={look === "selected" ? "true" : undefined} className={classes}>
+        {children}
+      </Link>
+    );
+  }
+
   return (
-    <button
-      {...props}
-      className={[
-        "inline-flex items-center justify-center rounded-[100px] px-3 py-[7px]",
-        "text-[11px] font-medium",
-        VARIANT_CLASSES[variant],
-        className
-      ].join(" ")}
-    >
+    <button {...props} aria-pressed={pressed ?? props["aria-pressed"]} className={classes}>
       {children}
     </button>
   );

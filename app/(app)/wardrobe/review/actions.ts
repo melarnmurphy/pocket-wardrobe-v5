@@ -14,6 +14,7 @@ import { z } from "zod";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { listStyleRules } from "@/lib/domain/style-rules/service";
 import { categoryToRole, evaluateOutfitComposition } from "@/lib/domain/outfits/generator";
+import { buildOutfitExplanation } from "@/lib/domain/outfits/explanation";
 import { saveOutfit } from "@/lib/domain/outfits/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
@@ -81,11 +82,7 @@ export async function saveImportedOutfitAction(
       source_type: "imported",
       weather_context_json: {},
       explanation: "Imported from an outfit image.",
-      explanation_json: {
-        provenance,
-        fired_rules: evaluation.firedRules,
-        insights: evaluation.insights
-      },
+      explanation_json: buildOutfitExplanation(evaluation, { provenance }),
       garments: garments.map((garment) => ({
         garment_id: garment.id as string,
         role: categoryToRole(garment.category, garment.subcategory, garment.title)

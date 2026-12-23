@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import {
   FieldPickerControl,
-  MergeControl,
+  WearHistorySection,
   type GarmentFieldSnapshot
 } from "@/components/garderobe/wardrobe/piece-detail-panels";
 
@@ -59,42 +59,25 @@ describe("FieldPickerControl", () => {
   });
 });
 
-describe("MergeControl", () => {
-  it("submits the source and chosen target garment ids after confirming", async () => {
-    const mergeAction = vi.fn(async (state: unknown, _formData: FormData) => state as never);
-
+describe("WearHistorySection", () => {
+  it("lists the newest wear first, whatever order the wears arrive in", () => {
+    const wear = (id: string, worn_at: string) => ({ id, worn_at, occasion: null });
     render(
-      <MergeControl
-        sourceGarmentId="11111111-1111-1111-1111-111111111111"
-        sourceTitle="Navy jumper"
-        targets={[
-          { id: "22222222-2222-2222-2222-222222222222", title: "Grey jumper" },
-          { id: "33333333-3333-3333-3333-333333333333", title: "Black coat" }
+      <WearHistorySection
+        wearEvents={[
+          wear("a", "2026-06-02T02:00:00Z"),
+          wear("b", "2026-12-01T02:00:00Z"),
+          wear("c", "2026-09-10T02:00:00+09:30")
         ]}
-        mergeAction={mergeAction}
+        updateAction={vi.fn()}
+        deleteAction={vi.fn()}
       />
     );
-
-    fireEvent.click(screen.getByText("merge with another piece"));
-    fireEvent.click(await screen.findByText("Grey jumper"));
-    fireEvent.click(await screen.findByText("merge"));
-
-    await waitFor(() => expect(mergeAction).toHaveBeenCalled());
-    const [, formData] = mergeAction.mock.calls[0] as [unknown, FormData];
-    expect(formData.get("source_garment_id")).toBe("11111111-1111-1111-1111-111111111111");
-    expect(formData.get("target_garment_id")).toBe("22222222-2222-2222-2222-222222222222");
-  });
-
-  it("renders nothing when there are no other garments to merge into", () => {
-    const { container } = render(
-      <MergeControl
-        sourceGarmentId="11111111-1111-1111-1111-111111111111"
-        sourceTitle="Navy jumper"
-        targets={[]}
-        mergeAction={vi.fn(async (state: unknown) => state as never)}
-      />
-    );
-
-    expect(container).toBeEmptyDOMElement();
+    const dates = screen.getAllByRole("button", { name: /correct the wear on/ }).map((button) => button.getAttribute("aria-label"));
+    expect(dates.map((label) => label?.replace("correct the wear on ", ""))).toEqual([
+      expect.stringContaining("Dec"),
+      expect.stringContaining("Sep"),
+      expect.stringContaining("Jun")
+    ]);
   });
 });

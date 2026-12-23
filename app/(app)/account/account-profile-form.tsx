@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useEffect } from "react";
-import { FormFeedback } from "@/components/form-feedback";
+import { Field, FieldError, PillButton, Select } from "@/components/garderobe";
+import { PageSection } from "@/components/garderobe/templates";
 import { showAppToast } from "@/lib/ui/app-toast";
 import {
   updateAccountProfileAction,
@@ -28,7 +29,7 @@ export function AccountProfileForm({
   temperatureUnit: "C" | "F";
   currencyUnit: "AUD" | "NZD";
 }) {
-  const [state, formAction] = useActionState<AccountProfileActionState, FormData>(
+  const [state, formAction, isPending] = useActionState<AccountProfileActionState, FormData>(
     updateAccountProfileAction,
     accountProfileActionState
   );
@@ -37,88 +38,66 @@ export function AccountProfileForm({
     if (state.status === "success" && state.message) {
       showAppToast({ tone: "success", message: state.message });
     }
-  }, [state.message, state.status]);
+  }, [state]);
 
   return (
-    <form action={formAction} className="pw-panel-soft space-y-5 p-6">
-      <div>
-        <p className="pw-kicker">Account Info</p>
-        <h2 className="mt-3 text-3xl font-semibold tracking-[-0.05em]">
-          Keep your planner grounded in a real place.
-        </h2>
-      </div>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Name</span>
-        <input
-          name="display_name"
-          defaultValue={displayName ?? ""}
-          placeholder="Jane Smith"
-          maxLength={80}
-          className="rounded-[10px] border border-[var(--line)] bg-white px-4 py-3 outline-none focus:border-[var(--foreground)]"
-        />
-      </label>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Email</span>
-        <input
-          value={email ?? ""}
-          readOnly
-          className="rounded-[10px] border border-[var(--line)] bg-[var(--paper)] px-4 py-3 text-[var(--muted)] outline-none"
-        />
-      </label>
-
-      <label className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Preferred Location</span>
-        <input
+    <PageSection title="you">
+      <form action={formAction} className="flex flex-col gap-s20">
+        <div className="grid gap-s20 sm:grid-cols-2">
+          <Field
+            label="name"
+            name="display_name"
+            autoComplete="name"
+            optional
+            defaultValue={displayName ?? ""}
+            maxLength={80}
+          />
+          <Field label="email" type="email" value={email ?? ""} readOnly hint="This is how you sign in." />
+        </div>
+        <Field
+          label="city for the weather"
           name="preferred_location"
+          optional
           defaultValue={preferredLocation ?? ""}
-          placeholder="Adelaide, Sydney, Melbourne..."
-          className="rounded-[10px] border border-[var(--line)] bg-white px-4 py-3 outline-none focus:border-[var(--foreground)]"
+          placeholder="adelaide"
+          hint="Outfit suggestions follow the forecast here."
         />
-      </label>
-
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-        <label className="flex flex-col gap-2 text-sm">
-          <span className="font-medium">Region</span>
-          <select
+        <div className="grid gap-s20 sm:grid-cols-3">
+          <Select
+            label="region"
             name="region"
             defaultValue={region}
-            className="rounded-[10px] border border-[var(--line)] bg-white px-4 py-3 outline-none focus:border-[var(--foreground)]"
-          >
-            <option value="AU">Australia</option>
-            <option value="NZ">New Zealand</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-2 text-sm">
-          <span className="font-medium">Temperature</span>
-          <select
+            options={[
+              { value: "AU", label: "Australia" },
+              { value: "NZ", label: "New Zealand" }
+            ]}
+          />
+          <Select
+            label="temperature"
             name="temperature_unit"
             defaultValue={temperatureUnit}
-            className="rounded-[10px] border border-[var(--line)] bg-white px-4 py-3 outline-none focus:border-[var(--foreground)]"
-          >
-            <option value="C">Celsius</option>
-            <option value="F">Fahrenheit</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-2 text-sm">
-          <span className="font-medium">Currency</span>
-          <select
+            options={[
+              { value: "C", label: "Celsius" },
+              { value: "F", label: "Fahrenheit" }
+            ]}
+          />
+          <Select
+            label="currency"
             name="currency_unit"
             defaultValue={currencyUnit}
-            className="rounded-[10px] border border-[var(--line)] bg-white px-4 py-3 outline-none focus:border-[var(--foreground)]"
-          >
-            <option value="AUD">A$ AUD</option>
-            <option value="NZD">$ NZD</option>
-          </select>
-        </label>
-      </div>
-
-      <button type="submit" className="pw-button-primary w-full md:w-auto">
-        Save account info
-      </button>
-
-      <FormFeedback state={state} />
-    </form>
+            options={[
+              { value: "AUD", label: "A$ AUD" },
+              { value: "NZD", label: "NZ$ NZD" }
+            ]}
+          />
+        </div>
+        {state.status === "error" && state.message ? <FieldError>{state.message}</FieldError> : null}
+        <div>
+          <PillButton type="submit" size="compact" fullWidth={false} pending={isPending} pendingLabel="saving">
+            save your details
+          </PillButton>
+        </div>
+      </form>
+    </PageSection>
   );
 }

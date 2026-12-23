@@ -3,59 +3,57 @@ interface TrendSparklineProps {
   status?: string | null;
 }
 
+const WIDTH = 180;
+const HEIGHT = 48;
+const PADDING = 4;
+
+/** Thirty days of a trend as one line. Oxblood is climbing, stone is fading and ink is steady. */
 export function TrendSparkline({ values, status }: TrendSparklineProps) {
   if (values.length < 2) {
-    return (
-      <div className="flex h-14 items-center justify-center rounded-[8px] border border-current/10 bg-white/40 text-[11px] opacity-65">
-        30-day data pending
-      </div>
-    );
+    return <p className="text-meta text-ink-meta">Not enough days recorded to draw a line yet.</p>;
   }
 
-  const width = 180;
-  const height = 56;
-  const padding = 6;
   const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  const step = (width - padding * 2) / Math.max(values.length - 1, 1);
+  const range = Math.max(...values) - min || 1;
+  const step = (WIDTH - PADDING * 2) / (values.length - 1);
 
   const points = values
     .map((value, index) => {
-      const x = padding + index * step;
-      const y = height - padding - ((value - min) / range) * (height - padding * 2);
-      return `${x},${y}`;
+      const x = PADDING + index * step;
+      const y = HEIGHT - PADDING - ((value - min) / range) * (HEIGHT - PADDING * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
 
-  const stroke = resolveStroke(status);
-
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-14 w-full overflow-visible rounded-[8px] border border-current/10 bg-white/40 p-1">
+    <svg
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`The last 30 days, ${describeChange(values)}`}
+      className={`h-12 w-full border-b border-line ${strokeClass(status)}`}
+    >
       <polyline
         fill="none"
-        stroke={stroke}
-        strokeWidth="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
         points={points}
       />
     </svg>
   );
 }
 
-function resolveStroke(status?: string | null) {
-  switch (status) {
-    case "rising":
-    case "dominant":
-      return "#0DFFE8";
-    case "cooling":
-      return "#6d2a24";
-    case "candidate":
-    case "emerging":
-    case "confirmed":
-    case "flat":
-    default:
-      return "#7B5CF0";
-  }
+function describeChange(values: number[]) {
+  const change = values[values.length - 1] - values[0];
+  if (change === 0) return "ending where it began";
+  return change > 0 ? "ending higher than it began" : "ending lower than it began";
+}
+
+function strokeClass(status?: string | null) {
+  if (status === "emerging" || status === "rising" || status === "dominant") return "text-oxblood";
+  if (status === "cooling") return "text-stone";
+  return "text-ink";
 }

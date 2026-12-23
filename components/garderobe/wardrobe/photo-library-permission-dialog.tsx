@@ -8,19 +8,14 @@ type PhotoLibraryPermissionDialogProps = {
   onNotNow: () => void;
 };
 
-/**
- * MODALS.md §3 — "photo library permission": camera is drawn (7a), the
- * library is not, and batch add starts there. Same visual pattern as the
- * drawn camera dialog: one-sentence trade, "not now" / "allow" pair
- * (standing rule 4).
- */
+/** Explains why the photo library is needed, before the device asks. */
 export function PhotoLibraryPermissionDialog({ open, onAllow, onNotNow }: PhotoLibraryPermissionDialogProps) {
   return (
     <Dialog
       open={open}
       onClose={onNotNow}
       title="garderobe needs your photos"
-      description="Choosing from your library starts a batch that only joins the wardrobe once you've reviewed and confirmed each piece."
+      description="Only the photos you choose are uploaded. A piece joins the wardrobe after you have checked it."
       cancelLabel="not now"
       confirmLabel="allow access"
       onConfirm={onAllow}

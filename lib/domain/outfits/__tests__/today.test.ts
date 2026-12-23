@@ -25,15 +25,11 @@ function makeGarment(overrides: Partial<GarmentListItem> & { id: string; categor
     wear_count: 0,
     last_worn_at: null,
     cost_per_wear: null,
-    extraction_metadata_json: {},
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     primary_colour_family: null,
     primary_colour_hex: null,
     preview_url: null,
-    images: [],
-    three_d_assets: [],
-    recent_wear_events: [],
     ...overrides
   };
 }

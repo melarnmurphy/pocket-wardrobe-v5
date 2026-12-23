@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isBackendError, setMySuburb } from "@/lib/backend";
 import {
+  clearSuburb,
   completeOnboarding,
+  getOrCreateProfile,
+  updateLocalName,
   updateLocalPrivacy,
-  updateProfile,
   updateSizes
 } from "@/lib/domain/profile/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
@@ -14,24 +17,57 @@ export type ProfileActionState = {
   message: string | null;
 };
 
+/**
+ * Saves the suburb, and returns what to tell the person when that fails. A
+ * suburb that is already saved with its centre is left alone, so the rest of a
+ * form still saves while the Python API is down.
+ */
+async function saveSuburb(typed: string): Promise<string | null> {
+  try {
+    const wanted = typed.trim();
+    const saved = await getOrCreateProfile();
 
+    if (!wanted) {
+      if (saved.suburb) await clearSuburb();
+      return null;
+    }
+
+    const isPlaced = saved.suburb_lat !== null && saved.suburb_lng !== null;
+    const isUnchanged = saved.suburb?.trim().toLowerCase() === wanted.toLowerCase();
+    if (!isUnchanged || !isPlaced) await setMySuburb(wanted);
+    return null;
+  } catch (error) {
+    // The API writes its messages for people.
+    if (isBackendError(error)) return error.message;
+    return userFacingError(error, "We could not save your suburb. Try again shortly.");
+  }
+}
+
+/** The name and the suburb are saved apart, so a suburb we cannot place never loses the name. */
 export async function updateProfileAction(
   _previousState: ProfileActionState,
   formData: FormData
 ): Promise<ProfileActionState> {
   try {
-    await updateProfile({
-      local_name: formData.get("local_name"),
-      suburb: formData.get("suburb")
-    } as never);
-    revalidatePath("/account");
-    return { status: "success", message: "Saved." };
+    await updateLocalName(formData.get("local_name"));
   } catch (error) {
     return {
       status: "error",
       message: userFacingError(error, "we couldn't save your profile. try again.")
     };
   }
+
+  const problem = await saveSuburb(String(formData.get("suburb") ?? ""));
+  revalidatePath("/account");
+  return problem
+    ? { status: "error", message: `Your name is saved, but not the suburb. ${problem}` }
+    : { status: "success", message: "Saved." };
+}
+
+/** The suburb on its own, for onboarding. */
+export async function updateSuburbAction(suburb: string): Promise<ProfileActionState> {
+  const problem = await saveSuburb(suburb);
+  return problem ? { status: "error", message: problem } : { status: "success", message: null };
 }
 
 export async function updateSizesAction(

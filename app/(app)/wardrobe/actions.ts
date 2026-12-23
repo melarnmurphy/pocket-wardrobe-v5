@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getServerEnv } from "@/lib/env";
 import {
+  ACTIVE_LISTING_MESSAGE,
   createCollection,
   createGarment,
   addGarment3dAsset,
@@ -14,7 +15,10 @@ import {
   archiveGarment,
   deleteCollection,
   deleteGarment,
+  getGarmentById,
   getGarmentUsageBlockers,
+  listMergeTargets,
+  listRecentlyDeletedGarments,
   mergeGarments,
   removeGarmentFromLetGo,
   renameCollection,
@@ -27,7 +31,9 @@ import {
   setGarmentFeatureImage,
   setGarmentPrimaryColourFamily,
   toggleGarmentFavourite,
-  updateGarment
+  updateGarment,
+  type GarmentDetail,
+  type GarmentSummary
 } from "@/lib/domain/wardrobe/service";
 import { availabilitySchema, letGoReasonSchema } from "@/lib/domain/wardrobe";
 import {
@@ -852,8 +858,7 @@ export async function updateGarmentAction(
   formData: FormData
 ): Promise<WardrobeActionState> {
   try {
-    const values = normalizeCategoryInput(
-      updateGarmentFormSchema.parse({
+    const { primary_colour_family: primaryColourFamily, ...parsed } = updateGarmentFormSchema.parse({
       garment_id: formData.get("garment_id"),
       title: formData.get("title"),
       brand: formData.get("brand"),
@@ -869,11 +874,27 @@ export async function updateGarmentAction(
       retailer: formData.get("retailer"),
       primary_colour_family: formData.get("primary_colour_family"),
       seasonality: formData.getAll("seasonality")
-      })
-    );
+    });
+    // A field the form did not send stays as it is, and an empty field clears its value.
+    // Seasonality is the exception, because unticking every box sends nothing.
+    const supplied = <T,>(field: string, value: T) => (formData.has(field) ? value : undefined);
+    const { primaryCategory, descriptors } = normalizeCategoryParts(parsed.category);
+    const values = {
+      ...parsed,
+      category: primaryCategory ?? parsed.category,
+      subcategory: parsed.subcategory || (descriptors.length ? descriptors.join(", ") : parsed.subcategory),
+      purchase_currency: supplied("purchase_currency", parsed.purchase_currency),
+      purchase_price: supplied("purchase_price", parsed.purchase_price),
+      ...(descriptors.length
+        ? { extraction_metadata_json: { category_descriptors: descriptors } }
+        : {})
+    };
 
     await updateGarment(values.garment_id, values, {
-      primaryColourFamily: values.primary_colour_family as WardrobeColourFamily | null | undefined
+      primaryColourFamily: supplied("primary_colour_family", primaryColourFamily) as
+        | WardrobeColourFamily
+        | null
+        | undefined
     });
 
     revalidatePath("/wardrobe");
@@ -945,7 +966,9 @@ export async function deleteGarmentAction(
       return {
         status: "blocked",
         garmentId: values.garment_id,
-        message: "This piece is used elsewhere. Archive it instead of deleting it.",
+        message: blockers.activeListingId
+          ? ACTIVE_LISTING_MESSAGE
+          : "This piece is used elsewhere. Archive it instead of deleting it.",
         blocked: blockers
       };
     }
@@ -986,6 +1009,48 @@ export async function restoreGarmentAction(
     return {
       status: "error",
       message: userFacingError(error, "we couldn't restore that piece. try again.")
+    };
+  }
+}
+
+export type LoadResult<T> = { status: "success"; data: T } | { status: "error"; message: string };
+
+/** Loads one piece's photos, 3D assets, wears and import record when its detail opens. */
+export async function loadGarmentDetailAction(
+  garmentId: string
+): Promise<LoadResult<GarmentDetail | null>> {
+  try {
+    return { status: "success", data: await getGarmentById(garmentId) };
+  } catch (error) {
+    return {
+      status: "error",
+      message: userFacingError(error, "we couldn't open that piece. try again.")
+    };
+  }
+}
+
+/** Loads the restore list when its sheet opens. */
+export async function loadRecentlyDeletedAction(): Promise<LoadResult<GarmentSummary[]>> {
+  try {
+    return { status: "success", data: await listRecentlyDeletedGarments() };
+  } catch (error) {
+    return {
+      status: "error",
+      message: userFacingError(error, "we couldn't load recently deleted pieces. try again.")
+    };
+  }
+}
+
+/** Loads the pieces this one can merge into when the picker opens. */
+export async function loadMergeTargetsAction(
+  garmentId: string
+): Promise<LoadResult<GarmentSummary[]>> {
+  try {
+    return { status: "success", data: await listMergeTargets(garmentId) };
+  } catch (error) {
+    return {
+      status: "error",
+      message: userFacingError(error, "we couldn't load your other pieces. try again.")
     };
   }
 }

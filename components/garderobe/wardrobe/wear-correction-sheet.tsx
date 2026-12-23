@@ -1,8 +1,11 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { BottomSheet } from "@/components/garderobe/bottom-sheet";
+import { Field, FieldError } from "@/components/garderobe/field";
+import { PillButton } from "@/components/garderobe/pill-button";
+import type { WardrobeAction } from "@/components/wardrobe/types";
+import { submitTo, toastResult, useWardrobeAction } from "@/components/wardrobe/use-wardrobe-action";
 import type { WardrobeActionState } from "@/lib/domain/wardrobe/action-state";
 
 type WearCorrectionSheetProps = {
@@ -11,13 +14,11 @@ type WearCorrectionSheetProps = {
   wornAt: string;
   occasion: string | null;
   onClose: () => void;
-  updateAction: (state: WardrobeActionState, formData: FormData) => Promise<WardrobeActionState>;
-  deleteAction: (state: WardrobeActionState, formData: FormData) => Promise<WardrobeActionState>;
+  updateAction: WardrobeAction;
+  deleteAction: WardrobeAction;
 };
 
-const idleState: WardrobeActionState = { status: "idle", message: null };
-
-/** 18a / w6b — "remove or correct a logged wear". */
+/** Corrects or removes one logged wear. */
 export function WearCorrectionSheet({
   open,
   wearEventId,
@@ -27,50 +28,45 @@ export function WearCorrectionSheet({
   updateAction,
   deleteAction
 }: WearCorrectionSheetProps) {
-  const [updateState, updateFormAction] = useActionState(updateAction, idleState);
-  const [deleteState, deleteFormAction] = useActionState(deleteAction, idleState);
   const router = useRouter();
-
-  useEffect(() => {
-    if (updateState.status !== "success" && deleteState.status !== "success") return;
+  const finish = (fallback: string) => (result: WardrobeActionState) => {
+    if (result.status !== "success") return;
+    toastResult(result, fallback);
     onClose();
     router.refresh();
-  }, [updateState.status, deleteState.status, onClose, router]);
+  };
+  const update = useWardrobeAction(updateAction, finish("The wear is corrected."));
+  const removal = useWardrobeAction(deleteAction, finish("The wear is removed."));
+  const error = update.error ?? removal.error;
 
   return (
     <BottomSheet open={open} onClose={onClose} title="this wear">
-      <form action={updateFormAction} className="flex flex-col gap-3">
+      <form onSubmit={submitTo(update.dispatch)} className="flex flex-col gap-s14">
         <input type="hidden" name="wear_event_id" value={wearEventId} />
-        <label className="text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-          worn on
-          <input
-            type="date"
-            name="worn_at"
-            defaultValue={wornAt.slice(0, 10)}
-            className="mt-1 w-full rounded-[4px] border border-[rgba(30,26,23,.2)] bg-transparent px-3 py-2 text-[16px] text-[var(--ink)]"
-          />
-        </label>
-        <label className="text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-          occasion
-          <input
-            type="text"
-            name="occasion"
-            defaultValue={occasion ?? ""}
-            className="mt-1 w-full rounded-[4px] border border-[rgba(30,26,23,.2)] bg-transparent px-3 py-2 text-[16px] text-[var(--ink)]"
-          />
-        </label>
-        <button type="submit" className="rounded-[100px] bg-[var(--oxblood)] px-4 py-[10px] text-[12.5px] text-[var(--cream)]">
-          save
-        </button>
-        {updateState.status === "error" ? (
-          <p className="text-[11px] text-[var(--oxblood)]">{updateState.message}</p>
-        ) : null}
-      </form>
-      <form action={deleteFormAction} className="pt-3">
-        <input type="hidden" name="wear_event_id" value={wearEventId} />
-        <button type="submit" className="text-[12.5px] text-[var(--oxblood)]">
-          remove this wear
-        </button>
+        <Field label="worn on" type="date" name="worn_at" defaultValue={wornAt.slice(0, 10)} required />
+        <Field label="occasion" name="occasion" defaultValue={occasion ?? ""} optional />
+        {error ? <FieldError>{error}</FieldError> : null}
+        <div className="flex gap-s8">
+          <PillButton
+            type="button"
+            size="compact"
+            variant="secondary"
+            pending={removal.isPending}
+            disabled={update.isPending}
+            onClick={() => removal.run({ wear_event_id: wearEventId })}
+          >
+            remove it
+          </PillButton>
+          <PillButton
+            type="submit"
+            size="compact"
+            pending={update.isPending}
+            disabled={removal.isPending}
+            pendingLabel="saving"
+          >
+            save
+          </PillButton>
+        </div>
       </form>
     </BottomSheet>
   );

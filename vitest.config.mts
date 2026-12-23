@@ -18,11 +18,11 @@ export default defineConfig({
     alias: [
       { find: "@/app/account", replacement: path.resolve(projectRoot, "app/(app)/account") },
       { find: "@/app/admin", replacement: path.resolve(projectRoot, "app/(app)/admin") },
-      { find: "@/app/auth", replacement: path.resolve(projectRoot, "app/(app)/auth") },
+      { find: "@/app/auth", replacement: path.resolve(projectRoot, "app/(auth)/auth") },
       { find: "@/app/calendar", replacement: path.resolve(projectRoot, "app/(app)/calendar") },
       { find: "@/app/local", replacement: path.resolve(projectRoot, "app/(app)/local") },
       { find: "@/app/lookbook", replacement: path.resolve(projectRoot, "app/(app)/lookbook") },
-      { find: "@/app/onboarding", replacement: path.resolve(projectRoot, "app/(app)/onboarding") },
+      { find: "@/app/onboarding", replacement: path.resolve(projectRoot, "app/(auth)/onboarding") },
       { find: "@/app/outfits", replacement: path.resolve(projectRoot, "app/(app)/outfits") },
       { find: "@/app/style-rules", replacement: path.resolve(projectRoot, "app/(app)/style-rules") },
       { find: "@/app/today", replacement: path.resolve(projectRoot, "app/(app)/today") },

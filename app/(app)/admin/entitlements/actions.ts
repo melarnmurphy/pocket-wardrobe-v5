@@ -9,26 +9,7 @@ import {
   syncUserEntitlementsFromBillingEvent
 } from "@/lib/domain/billing/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
-
-export type AdminEntitlementActionState = {
-  status: "idle" | "success" | "error";
-  message: string | null;
-};
-
-export const adminEntitlementActionState: AdminEntitlementActionState = {
-  status: "idle",
-  message: null
-};
-
-export type AdminPasswordActionState = {
-  status: "idle" | "success" | "error";
-  message: string | null;
-};
-
-export const adminPasswordActionState: AdminPasswordActionState = {
-  status: "idle",
-  message: null
-};
+import type { AdminEntitlementActionState, AdminPasswordActionState } from "./action-state";
 
 const optionalUuid = z.preprocess((value) => {
   if (typeof value !== "string") {

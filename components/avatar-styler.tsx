@@ -2,15 +2,17 @@
 
 import { useMemo, useRef, useState, useTransition, type PointerEvent } from "react";
 import Image from "next/image";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
-  ChevronLeft,
-  ChevronRight,
-  ImagePlus,
-  Ruler,
-  RotateCcw,
-  Shirt,
-  Sparkles
-} from "lucide-react";
+  CutoutTile,
+  Field,
+  HairlineListRow,
+  PillButton,
+  SegmentedChips,
+  Select,
+  TextLink
+} from "@/components/garderobe";
+import { PageSection } from "@/components/garderobe/templates";
 import type { AvatarMeasurementSet } from "@/lib/domain/avatar/service";
 import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
 import {
@@ -19,6 +21,7 @@ import {
   type AvatarLayout,
   type AvatarTilePosition
 } from "@/lib/domain/avatar";
+import { MAX_FORM_FILE_BYTES, preparePhoto } from "@/lib/ui/photo";
 import type { AvatarActionResult } from "@/app/wardrobe/avatar-actions";
 import type { AvatarMeasurementActionResult } from "@/app/wardrobe/avatar-actions";
 
@@ -30,20 +33,23 @@ type DragState = {
   lastX: number;
 };
 
+const ITEMS_LISTED = 8;
+const MAX_REFERENCES = 5;
+
 const slotOrder: AvatarSlot[] = ["accessory", "top", "pants", "shoes"];
 
 const slotLabels: Record<AvatarSlot, string> = {
-  accessory: "Accessories",
-  top: "Tops",
-  pants: "Pants",
-  shoes: "Shoes"
+  accessory: "accessories",
+  top: "tops",
+  pants: "bottoms",
+  shoes: "shoes"
 };
 
 const slotDescriptions: Record<AvatarSlot, string> = {
-  accessory: "Bags, jewellery, belts, hats, and finishing pieces.",
-  top: "Shirts, knitwear, tanks, tees, blouses, and jackets.",
-  pants: "Pants, denim, skirts, shorts, and dresses.",
-  shoes: "Shoes, boots, sneakers, heels, and sandals."
+  accessory: "Bags, jewellery, belts, hats and finishing pieces.",
+  top: "Shirts, knitwear, tees, blouses and jackets.",
+  pants: "Trousers, denim, skirts, shorts and dresses.",
+  shoes: "Shoes, boots, sneakers, heels and sandals."
 };
 
 export function AvatarStyler({
@@ -115,11 +121,16 @@ export function AvatarStyler({
       return;
     }
 
-    const formData = new FormData();
-    formData.set("avatar", file);
-    setMessage("Saving avatar photo...");
+    setMessage("Saving your photo.");
 
     startTransition(async () => {
+      const prepared = await preparePhoto(file, "avatar");
+      if (prepared.status === "failed") {
+        setMessage(prepared.message);
+        return;
+      }
+      const formData = new FormData();
+      formData.set("avatar", prepared.file);
       const result = await uploadAvatarPhotoAction(formData);
 
       if (result.status === "success") {
@@ -138,11 +149,25 @@ export function AvatarStyler({
       return;
     }
 
-    const formData = new FormData();
-    selectedFiles.forEach((file) => formData.append("references", file));
-    setMessage("Generating digital twin avatar...");
+    if (selectedFiles.length > MAX_REFERENCES) {
+      setMessage(`Choose up to ${MAX_REFERENCES} photos.`);
+      return;
+    }
+
+    setMessage("Making your avatar. This can take a minute.");
 
     startTransition(async () => {
+      const formData = new FormData();
+      // One form carries every photo, so they share its room.
+      const room = Math.floor(MAX_FORM_FILE_BYTES / selectedFiles.length);
+      for (const file of selectedFiles) {
+        const prepared = await preparePhoto(file, "avatar", room);
+        if (prepared.status === "failed") {
+          setMessage(prepared.message);
+          return;
+        }
+        formData.append("references", prepared.file);
+      }
       const result = await generateAvatarPhotoAction(formData);
 
       if (result.status === "success") {
@@ -157,7 +182,7 @@ export function AvatarStyler({
   function saveLayout() {
     const formData = new FormData();
     formData.set("layout_json", JSON.stringify(layout));
-    setMessage("Saving avatar layout...");
+    setMessage("Saving the placement.");
 
     startTransition(async () => {
       const result = await saveAvatarLayoutAction(formData);
@@ -172,7 +197,7 @@ export function AvatarStyler({
   }
 
   function saveMeasurements(formData: FormData) {
-    setMessage("Saving avatar measurements...");
+    setMessage("Saving your measurements.");
 
     startTransition(async () => {
       const result = await saveAvatarMeasurementsAction(formData);
@@ -236,292 +261,200 @@ export function AvatarStyler({
     );
   }
 
-  return (
-    <section className="space-y-5">
-      <div className="pw-page-head gap-4">
-        <div className="space-y-3">
-          <p className="pw-kicker">Avatar Mode</p>
-          <h1 className="pw-page-title max-w-[10ch]">Swipe your closet onto you.</h1>
-          <div className="pw-meta-row">
-            <span>{garments.length} wardrobe items</span>
-            <span className="divider">/</span>
-            <span>{slotOrder.reduce((total, slot) => total + garmentsBySlot[slot].length, 0)} swipable</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="pw-button-primary w-full self-start sm:w-auto"
-        >
-          <ImagePlus className="h-4 w-4" />
-          Avatar Photo
-        </button>
-      </div>
+  const swipableCount = slotOrder.reduce((total, slot) => total + garmentsBySlot[slot].length, 0);
+  const slotOptions = slotOrder.map((slot) => ({
+    value: slot,
+    label: `${slotLabels[slot]} ${garmentsBySlot[slot].length}`
+  }));
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
-        <div className="overflow-hidden border-t border-b border-[var(--line)] bg-[var(--surface)]">
+  return (
+    <section>
+      <div className="flex flex-wrap items-end justify-between gap-s14 pb-s20">
+        <div>
+          <h1 className="text-title text-ink">try pieces on your photo</h1>
+          <p className="pt-s4 text-body text-slate">
+            {swipableCount} of your {garments.length} pieces can go on.
+          </p>
+        </div>
+        {hasAvatar ? (
+          <PillButton
+            type="button"
+            size="compact"
+            variant="secondary"
+            fullWidth={false}
+            disabled={isPending}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            change the photo
+          </PillButton>
+        ) : null}
+      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        aria-label="choose your photo"
+        tabIndex={-1}
+        className="sr-only"
+        disabled={isPending}
+        onChange={(event) => {
+          handleAvatarUpload(event.target.files?.[0] ?? null);
+          event.target.value = "";
+        }}
+      />
+      <input
+        ref={referenceInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        aria-label="choose two to five reference photos"
+        tabIndex={-1}
+        className="sr-only"
+        disabled={isPending}
+        onChange={(event) => {
+          handleReferenceUpload(event.target.files);
+          event.target.value = "";
+        }}
+      />
+
+      <div className="grid gap-s32 lg:grid-cols-12 lg:gap-s46">
+        <div className="min-w-0 self-start lg:sticky lg:top-s32 lg:col-span-7">
           <div
-            className="relative flex min-h-[36rem] touch-pan-y select-none items-center justify-center overflow-hidden bg-[rgba(242,236,227,0.45)]"
+            className="relative flex min-h-[36rem] touch-pan-y select-none items-center justify-center overflow-hidden rounded-tile bg-paper"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={() => setDragState(null)}
           >
             {avatarUrl ? (
-              <Image
-                src={avatarUrl}
-                alt="Static avatar reference"
-                width={900}
-                height={1200}
-                unoptimized
-                className="absolute inset-0 h-full w-full object-contain"
-              />
+              <>
+                <Image
+                  src={avatarUrl}
+                  alt="the photo you are styling"
+                  width={900}
+                  height={1200}
+                  unoptimized
+                  draggable={false}
+                  className="absolute inset-0 size-full object-contain"
+                />
+                <div className="pointer-events-none absolute inset-0">
+                  {slotOrder.map((slot) => (
+                    <SelectedGarmentTile
+                      key={slot}
+                      garment={selectedLook[slot]}
+                      position={getGarmentPosition(layout, slot, selectedLook[slot])}
+                    />
+                  ))}
+                </div>
+              </>
             ) : (
-              <div className="flex max-w-md flex-col items-center px-8 text-center">
-                <div className="flex h-16 w-16 items-center justify-center border border-[var(--line)] bg-[var(--cream)]">
-                  <Shirt className="h-7 w-7 text-[var(--muted)]" />
-                </div>
-                <p className="mt-5 text-2xl font-semibold tracking-[-0.04em]">
-                  Add a static photo to start styling.
+              <div className="max-w-md px-s20 py-s32 text-center">
+                <h2 className="text-section text-balance text-ink">add a photo of yourself to start</h2>
+                <p className="pt-s8 text-body text-slate">
+                  A clear, front-facing photo from head to feet works best, with good light and a plain background. It
+                  is stored privately.
                 </p>
-                <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-                  The photo is stored privately in your avatar profile while your wardrobe items
-                  come from your saved garment records.
-                </p>
-                <div className="mt-5 border-l-2 border-[var(--oxblood)] bg-[rgba(255,255,255,0.42)] px-4 py-3 text-left">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--muted)]">
-                    Best Avatar Photo
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-[var(--foreground)]">
-                    Use a clear full-body, front-facing photo with a plain background, good
-                    lighting, and head-to-feet framing. A simple base outfit works best.
-                  </p>
-                </div>
-                <div className="mt-4 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
-                  <button
+                <div className="flex flex-wrap justify-center gap-s8 pt-s20">
+                  <PillButton
                     type="button"
-                    onClick={() => referenceInputRef.current?.click()}
+                    fullWidth={false}
                     disabled={isPending}
-                    className="pw-button-primary px-4 py-2 text-sm disabled:opacity-60"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    Generate Avatar
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={isPending}
-                    className="pw-button-quiet px-4 py-2 text-sm disabled:opacity-60"
                   >
-                    <ImagePlus className="h-4 w-4" />
-                    Upload Photo
-                  </button>
+                    choose a photo
+                  </PillButton>
                 </div>
               </div>
             )}
-
-            {hasAvatar ? (
-              <>
-                <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap gap-2">
-                  {slotOrder.map((slot) => {
-                    const garment = selectedLook[slot];
-
-                    return (
-                      <span
-                        key={slot}
-                        className="border border-[var(--line)] bg-[var(--cream)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--foreground)]"
-                      >
-                        {slotLabels[slot]}: {garment ? displayGarmentName(garment) : "empty"}
-                      </span>
-                    );
-                  })}
-                </div>
-
-                <div className="pointer-events-none absolute inset-0 hidden sm:block">
-                  <SelectedGarmentTile
-                    slot="accessory"
-                    garment={selectedLook.accessory}
-                    position={getGarmentPosition(layout, "accessory", selectedLook.accessory)}
-                  />
-                  <SelectedGarmentTile
-                    slot="top"
-                    garment={selectedLook.top}
-                    position={getGarmentPosition(layout, "top", selectedLook.top)}
-                  />
-                  <SelectedGarmentTile
-                    slot="pants"
-                    garment={selectedLook.pants}
-                    position={getGarmentPosition(layout, "pants", selectedLook.pants)}
-                  />
-                  <SelectedGarmentTile
-                    slot="shoes"
-                    garment={selectedLook.shoes}
-                    position={getGarmentPosition(layout, "shoes", selectedLook.shoes)}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => updateSelectedIndex(activeSlot, -1)}
-                  className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center border border-[var(--line)] bg-[var(--cream)] text-[var(--foreground)] transition hover:border-[var(--oxblood)] disabled:opacity-40"
-                  disabled={!activeItems.length}
-                  aria-label={`Previous ${slotLabels[activeSlot].toLowerCase()}`}
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateSelectedIndex(activeSlot, 1)}
-                  className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center border border-[var(--line)] bg-[var(--cream)] text-[var(--foreground)] transition hover:border-[var(--oxblood)] disabled:opacity-40"
-                  disabled={!activeItems.length}
-                  aria-label={`Next ${slotLabels[activeSlot].toLowerCase()}`}
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-
-                <div className="absolute inset-x-4 bottom-4 border-t border-b border-[var(--line)] bg-[rgba(250,247,242,0.94)] p-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[var(--muted)]">
-                        Swiping {slotLabels[activeSlot]}
-                      </p>
-                      <p className="mt-1 line-clamp-1 text-base font-semibold tracking-[-0.03em]">
-                        {selectedLook[activeSlot]
-                          ? displayGarmentName(selectedLook[activeSlot])
-                          : `No ${slotLabels[activeSlot].toLowerCase()} yet`}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedIndexes({ accessory: 0, top: 0, pants: 0, shoes: 0 })
-                      }
-                      className="pw-button-quiet px-3 py-2 text-xs"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Reset
-                    </button>
-                  </div>
-                </div>
-              </>
-            ) : null}
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            disabled={isPending}
-            onChange={(event) => handleAvatarUpload(event.target.files?.[0] ?? null)}
-          />
-          <input
-            ref={referenceInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="sr-only"
-            disabled={isPending}
-            onChange={(event) => handleReferenceUpload(event.target.files)}
-          />
-        </div>
-
-        <aside className="space-y-4">
-          <AvatarMeasurementsPanel
-            measurementSet={measurementSet}
-            action={saveMeasurements}
-            disabled={isPending}
-          />
-
-          <div className="border-t border-b border-[var(--line)] bg-[rgba(255,255,255,0.42)] py-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-[0.24em] text-[var(--muted)]">
-                  Digital Twin
-                </p>
-                <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-                  Upload 2-5 consented reference photos to generate a front-facing styling avatar
-                  in a simple black base outfit.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => referenceInputRef.current?.click()}
-                disabled={isPending}
-                className="pw-button-primary px-4 py-2 text-sm disabled:opacity-60"
-              >
-                <Sparkles className="h-4 w-4" />
-                Generate
-              </button>
-            </div>
-            {!hasAvatar && message ? (
-              <p className="mt-4 rounded-[8px] border border-[var(--line)] bg-[rgba(17,17,17,0.03)] px-3 py-2 text-sm text-[var(--muted)]">
-                {message}
-              </p>
-            ) : null}
           </div>
 
           {hasAvatar ? (
-            <>
-              <div className="border-t border-b border-[var(--line)] bg-[rgba(255,255,255,0.42)] py-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.24em] text-[var(--muted)]">
-                      Swipe Slot
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-                      Pick a slot, then swipe left or right on the avatar canvas to cycle saved
-                      items.
-                    </p>
-                  </div>
-                  <Sparkles className="mt-1 h-5 w-5 text-[var(--muted)]" />
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  {slotOrder.map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => setActiveSlot(slot)}
-                      className={`rounded-[8px] border px-3 py-3 text-left transition ${
-                        activeSlot === slot
-                          ? "border-[var(--foreground)] bg-[var(--foreground)] text-white"
-                          : "border-[var(--line)] bg-white text-[var(--foreground)] hover:border-[var(--line-strong)]"
-                      }`}
-                    >
-                      <span className="block text-sm font-semibold">{slotLabels[slot]}</span>
-                      <span
-                        className={`mt-1 block text-xs ${
-                          activeSlot === slot ? "text-white/70" : "text-[var(--muted)]"
-                        }`}
-                      >
-                        {garmentsBySlot[slot].length} items
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            <div className="flex items-center justify-between gap-s14 pt-s14">
+              <StepButton
+                label={`previous in ${slotLabels[activeSlot]}`}
+                disabled={!activeItems.length}
+                onClick={() => updateSelectedIndex(activeSlot, -1)}
+              >
+                <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+              </StepButton>
+              <p aria-live="polite" className="min-w-0 truncate text-center text-item text-ink">
+                {activeGarment ? displayGarmentName(activeGarment) : `nothing in ${slotLabels[activeSlot]} yet`}
+              </p>
+              <StepButton
+                label={`next in ${slotLabels[activeSlot]}`}
+                disabled={!activeItems.length}
+                onClick={() => updateSelectedIndex(activeSlot, 1)}
+              >
+                <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+              </StepButton>
+            </div>
+          ) : null}
+        </div>
 
-              <div className="border-t border-b border-[var(--line)] bg-[rgba(255,255,255,0.42)] py-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.24em] text-[var(--muted)]">
-                      Placement
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-                      Adjust the selected garment tile, then save the layout for this avatar.
-                    </p>
-                  </div>
-                  <button
+        <div className="min-w-0 lg:col-span-5">
+          <p role="status" className={message ? "pb-s20 text-body text-slate" : "sr-only"}>
+            {message}
+          </p>
+
+          {hasAvatar ? (
+            <>
+              <PageSection
+                title="what to swap"
+                action={
+                  <TextLink
                     type="button"
-                    onClick={saveLayout}
-                    disabled={isPending}
-                    className="pw-button-primary px-4 py-2 text-sm disabled:opacity-60"
+                    onClick={() => setSelectedIndexes({ accessory: 0, top: 0, pants: 0, shoes: 0 })}
                   >
-                    Save
-                  </button>
-                </div>
-                <div className="mt-4 grid gap-3">
+                    start again
+                  </TextLink>
+                }
+              >
+                <SegmentedChips
+                  legend="swipe the photo to change"
+                  options={slotOptions}
+                  value={activeSlot}
+                  onChange={setActiveSlot}
+                />
+                <p className="pt-s14 text-meta text-ink-meta">{slotDescriptions[activeSlot]}</p>
+                {activeItems.length ? (
+                  <ul className="pt-s8">
+                    {activeItems.slice(0, ITEMS_LISTED).map((garment, index, listed) => {
+                      const isSelected = selectedIndexes[activeSlot] % activeItems.length === index;
+                      return (
+                        <li key={garment.id}>
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setSelectedIndexes((current) => ({ ...current, [activeSlot]: index }))}
+                            className="group/row w-full text-left"
+                          >
+                            <HairlineListRow
+                              last={index === listed.length - 1}
+                              leading={
+                                <span className="block w-10">
+                                  <CutoutTile src={garment.preview_url ?? null} alt="" sizes="40px" />
+                                </span>
+                              }
+                              title={displayGarmentName(garment)}
+                              meta={[garment.brand, garment.category].filter(Boolean).join(" · ")}
+                              trailing={isSelected ? <span className="text-body text-oxblood">on now</span> : undefined}
+                            />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="pt-s14 text-body text-slate">
+                    Add a piece like this to your wardrobe, and you can swipe through it here.
+                  </p>
+                )}
+              </PageSection>
+
+              <PageSection title="where it sits">
+                <div className="flex flex-col gap-s14">
                   <PlacementSlider
-                    label="X"
+                    label="across"
                     value={activePosition.x}
                     min={0}
                     max={100}
@@ -529,7 +462,7 @@ export function AvatarStyler({
                     onChange={(x) => updateActivePosition({ x })}
                   />
                   <PlacementSlider
-                    label="Y"
+                    label="down"
                     value={activePosition.y}
                     min={0}
                     max={100}
@@ -537,7 +470,7 @@ export function AvatarStyler({
                     onChange={(y) => updateActivePosition({ y })}
                   />
                   <PlacementSlider
-                    label="Scale"
+                    label="size"
                     value={activePosition.scale}
                     min={0.5}
                     max={1.8}
@@ -545,78 +478,74 @@ export function AvatarStyler({
                     disabled={!activeGarment}
                     onChange={(scale) => updateActivePosition({ scale })}
                   />
+                  <div>
+                    <PillButton type="button" size="compact" fullWidth={false} disabled={isPending} onClick={saveLayout}>
+                      save the placement
+                    </PillButton>
+                  </div>
                 </div>
-                {message ? (
-                  <p className="mt-4 rounded-[8px] border border-[var(--line)] bg-[rgba(17,17,17,0.03)] px-3 py-2 text-sm text-[var(--muted)]">
-                    {message}
-                  </p>
-                ) : null}
-              </div>
+              </PageSection>
             </>
           ) : null}
 
-          {hasAvatar ? (
-          <div className="border-t border-b border-[var(--line)] bg-[rgba(255,255,255,0.42)] py-4">
-            <p className="text-xs uppercase tracking-[0.24em] text-[var(--muted)]">
-              {slotLabels[activeSlot]}
+          <PageSection title="make an avatar instead">
+            <p className="pb-s14 text-body text-slate">
+              Choose two to five photos of yourself, or of someone who has agreed to it. We make one front-facing figure
+              in a simple black outfit.
             </p>
-            <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-              {slotDescriptions[activeSlot]}
-            </p>
-            <div className="mt-4 grid gap-3">
-              {activeItems.length ? (
-                activeItems.slice(0, 8).map((garment, index) => {
-                  const isSelected = selectedIndexes[activeSlot] % activeItems.length === index;
+            <PillButton
+              type="button"
+              size="compact"
+              variant="secondary"
+              fullWidth={false}
+              disabled={isPending}
+              onClick={() => referenceInputRef.current?.click()}
+            >
+              choose the photos
+            </PillButton>
+          </PageSection>
 
-                  return (
-                    <button
-                      key={garment.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedIndexes((current) => ({ ...current, [activeSlot]: index }))
-                      }
-                      className={`flex items-center gap-3 rounded-[8px] border p-2 text-left transition ${
-                        isSelected
-                          ? "border-[var(--foreground)] bg-[rgba(17,17,17,0.04)]"
-                          : "border-[var(--line)] bg-white hover:border-[var(--line-strong)]"
-                      }`}
-                    >
-                      <div className="h-16 w-12 shrink-0 overflow-hidden rounded-[6px] bg-[rgba(17,17,17,0.04)]">
-                        {garment.preview_url ? (
-                          <Image
-                            src={garment.preview_url}
-                            alt={displayGarmentName(garment)}
-                            width={160}
-                            height={200}
-                            unoptimized
-                            className="h-full w-full object-cover"
-                          />
-                        ) : null}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="line-clamp-1 text-sm font-semibold">
-                          {displayGarmentName(garment)}
-                        </p>
-                        <p className="mt-1 line-clamp-1 text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
-                          {[garment.brand, garment.category].filter(Boolean).join(" / ")}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })
-              ) : (
-                <div className="rounded-[8px] border border-dashed border-[var(--line)] bg-[rgba(255,255,255,0.7)] px-4 py-6 text-sm text-[var(--muted)]">
-                  Add wardrobe items in this category to make this slot swipable.
-                </div>
-              )}
-            </div>
-          </div>
-          ) : null}
-        </aside>
+          <AvatarMeasurementsPanel measurementSet={measurementSet} action={saveMeasurements} disabled={isPending} />
+        </div>
       </div>
     </section>
   );
 }
+
+function StepButton({
+  label,
+  disabled,
+  onClick,
+  children
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="press flex size-11 shrink-0 items-center justify-center rounded-pill border border-line-control text-ink hover:border-ink disabled:opacity-45"
+    >
+      {children}
+    </button>
+  );
+}
+
+const MEASUREMENTS = [
+  { name: "height", label: "height" },
+  { name: "shoulder_width", label: "shoulders" },
+  { name: "chest", label: "chest" },
+  { name: "bust", label: "bust" },
+  { name: "waist", label: "waist" },
+  { name: "hip", label: "hips" },
+  { name: "inseam", label: "inseam" },
+  { name: "arm_length", label: "arm" }
+];
 
 function AvatarMeasurementsPanel({
   measurementSet,
@@ -627,149 +556,72 @@ function AvatarMeasurementsPanel({
   action: (formData: FormData) => void;
   disabled: boolean;
 }) {
-  const system = measurementSet?.measurement_system ?? "metric";
-  const unit = system === "imperial" ? "in" : "cm";
-  const fitPriorities = getShapeStringArray(measurementSet, "fit_priorities").join(", ");
+  const [system, setSystem] = useState<string>(measurementSet?.measurement_system ?? "metric");
+  const unit = system === "imperial" ? "inches" : "cm";
 
   return (
-    <form
-      action={action}
-    className="border-t border-b border-[var(--line)] bg-[rgba(255,255,255,0.42)] py-4"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.24em] text-[var(--muted)]">
-            Measurements
-          </p>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-            Body dimensions, shape, and skin tone for future fit-aware styling.
-          </p>
-        </div>
-        <Ruler className="mt-1 h-5 w-5 text-[var(--muted)]" />
-      </div>
-
-      <div className="mt-4 grid gap-3">
-        <label className="grid gap-2">
-          <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-            Units
-          </span>
-          <select
-            name="measurement_system"
-            defaultValue={system}
-            className="rounded-[8px] border border-[var(--line)] bg-white px-3 py-2 text-sm"
-          >
-            <option value="metric">Metric</option>
-            <option value="imperial">Imperial</option>
-          </select>
-        </label>
-
-        <div className="grid grid-cols-2 gap-3">
-          <MeasurementInput label="Height" name="height" unit={unit} value={getMeasurementValue(measurementSet, "height")} />
-          <MeasurementInput label="Shoulder" name="shoulder_width" unit={unit} value={getMeasurementValue(measurementSet, "shoulder_width")} />
-          <MeasurementInput label="Chest" name="chest" unit={unit} value={getMeasurementValue(measurementSet, "chest")} />
-          <MeasurementInput label="Bust" name="bust" unit={unit} value={getMeasurementValue(measurementSet, "bust")} />
-          <MeasurementInput label="Waist" name="waist" unit={unit} value={getMeasurementValue(measurementSet, "waist")} />
-          <MeasurementInput label="Hip" name="hip" unit={unit} value={getMeasurementValue(measurementSet, "hip")} />
-          <MeasurementInput label="Inseam" name="inseam" unit={unit} value={getMeasurementValue(measurementSet, "inseam")} />
-          <MeasurementInput label="Arm" name="arm_length" unit={unit} value={getMeasurementValue(measurementSet, "arm_length")} />
-        </div>
-
-        <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
-          <label className="grid gap-2">
-            <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-              Skin Tone
-            </span>
-            <input
-              name="skin_tone_hex"
-              type="text"
-              placeholder="#c6865c"
-              defaultValue={getSkinToneHex(measurementSet)}
-              className="rounded-[8px] border border-[var(--line)] bg-white px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="grid gap-2">
-            <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-              Tone
-            </span>
-            <select
-              name="skin_undertone"
-              defaultValue={getSkinToneUndertone(measurementSet)}
-              className="rounded-[8px] border border-[var(--line)] bg-white px-3 py-2 text-sm"
-            >
-              <option value="">-</option>
-              <option value="warm">Warm</option>
-              <option value="cool">Cool</option>
-              <option value="neutral">Neutral</option>
-            </select>
-          </label>
-        </div>
-
-        <label className="grid gap-2">
-          <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-            Shape Profile
-          </span>
-          <input
-            name="silhouette"
-            type="text"
-            defaultValue={getShapeString(measurementSet, "silhouette")}
-            className="rounded-[8px] border border-[var(--line)] bg-white px-3 py-2 text-sm"
-          />
-        </label>
-
-        <label className="grid gap-2">
-          <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-            Fit Priorities
-          </span>
-          <input
-            name="fit_priorities"
-            type="text"
-            defaultValue={fitPriorities}
-            className="rounded-[8px] border border-[var(--line)] bg-white px-3 py-2 text-sm"
-          />
-        </label>
-
-        <button
-          type="submit"
-          disabled={disabled}
-          className="pw-button-primary mt-1 w-full justify-center px-4 py-2 text-sm disabled:opacity-60"
-        >
-          Save Measurements
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function MeasurementInput({
-  label,
-  name,
-  unit,
-  value
-}: {
-  label: string;
-  name: string;
-  unit: string;
-  value: number | null;
-}) {
-  return (
-    <label className="grid gap-2">
-      <span className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
-        {label}
-      </span>
-      <div className="flex overflow-hidden rounded-[8px] border border-[var(--line)] bg-white">
-        <input
-          name={name}
-          type="number"
-          min="0"
-          step="0.1"
-          defaultValue={value ?? ""}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none"
+    <PageSection title="your measurements">
+      <form action={action} className="flex flex-col gap-s20">
+        <p className="text-body text-slate">These are private, and they are kept for suggestions about fit.</p>
+        <Select
+          label="units"
+          name="measurement_system"
+          value={system}
+          onChange={(event) => setSystem(event.target.value)}
+          options={[
+            { value: "metric", label: "centimetres" },
+            { value: "imperial", label: "inches" }
+          ]}
         />
-        <span className="flex items-center border-l border-[var(--line)] px-2 text-xs uppercase tracking-[0.14em] text-[var(--muted)]">
-          {unit}
-        </span>
-      </div>
-    </label>
+        <div className="grid grid-cols-2 gap-s14">
+          {MEASUREMENTS.map(({ name, label }) => (
+            <Field
+              key={name}
+              label={`${label}, ${unit}`}
+              name={name}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.1"
+              defaultValue={getMeasurementValue(measurementSet, name) ?? ""}
+            />
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-s14">
+          <Field
+            label="skin tone"
+            name="skin_tone_hex"
+            optional
+            hint="A colour code of # and six characters."
+            defaultValue={getSkinToneHex(measurementSet)}
+          />
+          <Select
+            label="undertone"
+            name="skin_undertone"
+            defaultValue={getSkinToneUndertone(measurementSet)}
+            options={[
+              { value: "", label: "not sure" },
+              { value: "warm", label: "warm" },
+              { value: "cool", label: "cool" },
+              { value: "neutral", label: "neutral" }
+            ]}
+          />
+        </div>
+        <Field label="your shape" name="silhouette" optional defaultValue={getShapeString(measurementSet, "silhouette")} />
+        <Field
+          label="what matters in a fit"
+          name="fit_priorities"
+          optional
+          hint="Separate each one with a comma."
+          defaultValue={getShapeStringArray(measurementSet, "fit_priorities").join(", ")}
+        />
+        <div>
+          <PillButton type="submit" size="compact" variant="secondary" fullWidth={false} disabled={disabled}>
+            save measurements
+          </PillButton>
+        </div>
+      </form>
+    </PageSection>
   );
 }
 
@@ -822,7 +674,7 @@ function displayGarmentName(garment: GarmentListItem | null) {
     return "";
   }
 
-  return garment.title || garment.subcategory || garment.category || "Wardrobe item";
+  return garment.title || garment.subcategory || garment.category || "untitled piece";
 }
 
 function getMeasurementValue(measurementSet: AvatarMeasurementSet | null, key: string) {
@@ -860,50 +712,24 @@ function getRecordValue(input: unknown, key: string) {
 }
 
 function SelectedGarmentTile({
-  slot,
   garment,
   position
 }: {
-  slot: AvatarSlot;
   garment: GarmentListItem | null;
   position: AvatarTilePosition;
 }) {
-  if (!garment) {
-    return null;
-  }
+  if (!garment) return null;
 
   return (
     <div
-      className="absolute w-32 overflow-hidden rounded-[8px] border border-white/80 bg-white/92 shadow-[0_18px_44px_rgba(17,17,17,0.16)] backdrop-blur"
+      className="absolute w-20 md:w-32"
       style={{
         left: `${position.x}%`,
         top: `${position.y}%`,
-        transform: `translate(-50%, -50%) scale(${position.scale})`,
-        transformOrigin: "center"
+        transform: `translate(-50%, -50%) scale(${position.scale})`
       }}
     >
-      <div className="aspect-[4/5] bg-[rgba(17,17,17,0.04)]">
-        {garment.preview_url ? (
-          <Image
-            src={garment.preview_url}
-            alt={displayGarmentName(garment)}
-            width={400}
-            height={500}
-            unoptimized
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-3 text-center text-[10px] uppercase tracking-[0.16em] text-[var(--muted)]">
-            No image
-          </div>
-        )}
-      </div>
-      <div className="border-t border-[var(--line)] px-2.5 py-2">
-        <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
-          {slotLabels[slot]}
-        </p>
-        <p className="mt-1 line-clamp-1 text-xs font-semibold">{displayGarmentName(garment)}</p>
-      </div>
+      <CutoutTile src={garment.preview_url ?? null} alt={displayGarmentName(garment)} sizes="128px" />
     </div>
   );
 }
@@ -926,10 +752,10 @@ function PlacementSlider({
   onChange: (value: number) => void;
 }) {
   return (
-    <label className="grid gap-2">
-      <span className="flex items-center justify-between text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
+    <label className="block">
+      <span className="flex items-center justify-between text-body text-slate">
         {label}
-        <span>{value.toFixed(step < 1 ? 2 : 0)}</span>
+        <span className="text-numeral-sm text-ink">{value.toFixed(step < 1 ? 2 : 0)}</span>
       </span>
       <input
         type="range"
@@ -939,7 +765,7 @@ function PlacementSlider({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="w-full accent-[var(--foreground)] disabled:opacity-40"
+        className="h-11 w-full accent-oxblood disabled:opacity-45"
       />
     </label>
   );

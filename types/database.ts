@@ -767,6 +767,7 @@ export type Database = {
           id: string
           no_show_by: string | null
           no_show_reported_at: string | null
+          paid_cents: number | null
           payment_method: string | null
           place_name: string
           place_note: string | null
@@ -785,6 +786,7 @@ export type Database = {
           id?: string
           no_show_by?: string | null
           no_show_reported_at?: string | null
+          paid_cents?: number | null
           payment_method?: string | null
           place_name: string
           place_note?: string | null
@@ -803,6 +805,7 @@ export type Database = {
           id?: string
           no_show_by?: string | null
           no_show_reported_at?: string | null
+          paid_cents?: number | null
           payment_method?: string | null
           place_name?: string
           place_note?: string | null
@@ -822,6 +825,42 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      identity_checks: {
+        Row: {
+          consent_version: string
+          consented_at: string
+          decided_at: string | null
+          failure_reason: string | null
+          mode: string
+          provider: string
+          provider_reference: string
+          status: string
+          user_id: string
+        }
+        Insert: {
+          consent_version: string
+          consented_at?: string
+          decided_at?: string | null
+          failure_reason?: string | null
+          mode: string
+          provider?: string
+          provider_reference: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          consent_version?: string
+          consented_at?: string
+          decided_at?: string | null
+          failure_reason?: string | null
+          mode?: string
+          provider?: string
+          provider_reference?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       listing_reports: {
         Row: {
@@ -857,9 +896,12 @@ export type Database = {
       }
       local_listings: {
         Row: {
+          agreed_price_cents: number | null
           ask_cents: number
           blocked_reason: string | null
+          brand: string | null
           category: string
+          condition: string | null
           created_at: string
           currency: string
           description: string
@@ -870,7 +912,7 @@ export type Database = {
           negotiable: boolean
           photo_uris: string[]
           photos_required: number
-          piece_id: string
+          piece_id: string | null
           reserved_for_thread_id: string | null
           saves: number
           seller_id: string
@@ -881,14 +923,18 @@ export type Database = {
           status: string
           subcategory: string | null
           suburb: string
+          title: string | null
           updated_at: string
           views: number
           wear_count_at_listing: number | null
         }
         Insert: {
+          agreed_price_cents?: number | null
           ask_cents: number
           blocked_reason?: string | null
+          brand?: string | null
           category: string
+          condition?: string | null
           created_at?: string
           currency?: string
           description?: string
@@ -899,7 +945,7 @@ export type Database = {
           negotiable?: boolean
           photo_uris?: string[]
           photos_required?: number
-          piece_id: string
+          piece_id?: string | null
           reserved_for_thread_id?: string | null
           saves?: number
           seller_id: string
@@ -910,14 +956,18 @@ export type Database = {
           status?: string
           subcategory?: string | null
           suburb: string
+          title?: string | null
           updated_at?: string
           views?: number
           wear_count_at_listing?: number | null
         }
         Update: {
+          agreed_price_cents?: number | null
           ask_cents?: number
           blocked_reason?: string | null
+          brand?: string | null
           category?: string
+          condition?: string | null
           created_at?: string
           currency?: string
           description?: string
@@ -928,7 +978,7 @@ export type Database = {
           negotiable?: boolean
           photo_uris?: string[]
           photos_required?: number
-          piece_id?: string
+          piece_id?: string | null
           reserved_for_thread_id?: string | null
           saves?: number
           seller_id?: string
@@ -939,6 +989,7 @@ export type Database = {
           status?: string
           subcategory?: string | null
           suburb?: string
+          title?: string | null
           updated_at?: string
           views?: number
           wear_count_at_listing?: number | null
@@ -1073,6 +1124,7 @@ export type Database = {
         Row: {
           body: string
           id: string
+          idempotency_key: string | null
           kind: string
           offer_cents: number | null
           offer_status: string | null
@@ -1084,6 +1136,7 @@ export type Database = {
         Insert: {
           body?: string
           id?: string
+          idempotency_key?: string | null
           kind?: string
           offer_cents?: number | null
           offer_status?: string | null
@@ -1095,6 +1148,7 @@ export type Database = {
         Update: {
           body?: string
           id?: string
+          idempotency_key?: string | null
           kind?: string
           offer_cents?: number | null
           offer_status?: string | null
@@ -1899,6 +1953,24 @@ export type Database = {
         }
         Relationships: []
       }
+      under_18_findings: {
+        Row: {
+          found_at: string
+          mode: string
+          user_id: string
+        }
+        Insert: {
+          found_at?: string
+          mode: string
+          user_id: string
+        }
+        Update: {
+          found_at?: string
+          mode?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_blocks: {
         Row: {
           blocked_id: string
@@ -2134,11 +2206,50 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      complete_handover: { Args: { p_handover_id: string }; Returns: undefined }
+      begin_identity_check: {
+        Args: {
+          p_consent_version: string
+          p_mode: string
+          p_reference: string
+        }
+        Returns: undefined
+      }
+      block_user: { Args: { p_user_id: string }; Returns: undefined }
+      cancel_handover: { Args: { p_handover_id: string }; Returns: undefined }
+      confirm_handover: {
+        Args: {
+          p_handover_id: string
+          p_paid_cents: number | null
+          p_payment_method: string | null
+        }
+        Returns: string
+      }
       get_blocked_user_names: {
         Args: { p_user_ids: string[] }
         Returns: {
           local_name: string
+          user_id: string
+        }[]
+      }
+      get_listing_private_details: {
+        Args: { p_listing_ids: string[] }
+        Returns: {
+          agreed_price_cents: number | null
+          listing_id: string
+          sold_for_cents: number | null
+          wear_count_at_listing: number | null
+        }[]
+      }
+      get_public_seller: {
+        Args: { p_user_id: string }
+        Returns: {
+          completed_handovers: number
+          id_check_mode: string | null
+          id_checked_on: string | null
+          local_name: string | null
+          member_since: string
+          no_shows: number
+          suburb: string | null
           user_id: string
         }[]
       }
@@ -2147,6 +2258,38 @@ export type Database = {
         Returns: undefined
       }
       is_global_rule: { Args: { rule_scope: string }; Returns: boolean }
+      list_my_listings: {
+        Args: { p_limit?: number; p_offset?: number; p_statuses?: string[] | null }
+        Returns: Json
+      }
+      list_my_threads: {
+        Args: never
+        Returns: {
+          ask_cents: number
+          counterpart_id: string
+          counterpart_name: string | null
+          id: string
+          last_message_at: string
+          last_message_body: string | null
+          listing_id: string
+          listing_photo: string | null
+          listing_status: string
+          listing_title: string
+          my_role: string
+          state: string
+          unread_count: number
+        }[]
+      }
+      make_offer: {
+        Args: {
+          p_body: string | null
+          p_idempotency_key?: string | null
+          p_offer_cents: number
+          p_thread_id: string
+        }
+        Returns: string
+      }
+      mark_thread_read: { Args: { p_thread_id: string }; Returns: number }
       match_garments_by_embedding: {
         Args: {
           match_count?: number
@@ -2184,41 +2327,97 @@ export type Database = {
       }
       nearby_listings: {
         Args: {
+          category_filter?: string
           max_price_cents?: number
+          page_limit?: number
+          page_offset?: number
           radius_km?: number
+          size_filter?: string
           sort_key?: string
+          suburb_filter?: string
           viewer_lat: number
           viewer_lng: number
         }
+        Returns: Json
+      }
+      price_comparables: {
+        Args: {
+          p_brand: string | null
+          p_category: string
+          p_subcategory: string | null
+        }
         Returns: {
-          ask_cents: number
-          category: string
-          created_at: string
-          currency: string
-          description: string
-          display_lat: number
-          display_lng: number
-          distance_km: number
-          id: string
-          listed_at: string
-          negotiable: boolean
-          photo_uris: string[]
-          piece_id: string
-          saves: number
-          seller_id: string
-          show_wear_count: boolean
-          size: string
-          status: string
-          subcategory: string
-          suburb: string
-          views: number
-          wear_count_at_listing: number
+          brand: string | null
+          condition: string | null
+          kind: string
+          listed_on: string
+          price_cents: number
         }[]
+      }
+      propose_handover: {
+        Args: {
+          p_at: string
+          p_place_name: string
+          p_place_note: string | null
+          p_place_suburb: string
+          p_thread_id: string
+        }
+        Returns: string
       }
       recalculate_garment_cost_per_wear: {
         Args: { p_garment_id: string }
         Returns: undefined
       }
+      record_identity_check: {
+        Args: {
+          p_failure_reason: string | null
+          p_mode: string
+          p_reference: string
+          p_status: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
+      release_reservation: { Args: { p_thread_id: string }; Returns: undefined }
+      remove_identity_check: { Args: Record<string, never>; Returns: undefined }
+      report_no_show: { Args: { p_handover_id: string }; Returns: undefined }
+      reschedule_handover: {
+        Args: {
+          p_at: string
+          p_handover_id: string
+          p_place_name: string
+          p_place_note: string | null
+          p_place_suburb: string
+        }
+        Returns: string
+      }
+      respond_to_handover: {
+        Args: { p_handover_id: string; p_response: string }
+        Returns: undefined
+      }
+      respond_to_offer: {
+        Args: { p_message_id: string; p_response: string }
+        Returns: undefined
+      }
+      send_thread_message: {
+        Args: { p_body: string; p_idempotency_key?: string | null; p_thread_id: string }
+        Returns: string
+      }
+      start_thread: {
+        Args: {
+          p_idempotency_key?: string | null
+          p_listing_id: string
+          p_message: string | null
+          p_offer_cents?: number | null
+        }
+        Returns: string
+      }
+      unblock_user: { Args: { p_user_id: string }; Returns: undefined }
+      withdraw_local_listing: {
+        Args: { p_listing_id: string }
+        Returns: undefined
+      }
+      withdraw_offer: { Args: { p_message_id: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

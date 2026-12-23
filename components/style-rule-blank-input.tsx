@@ -1,49 +1,56 @@
 "use client";
 
+import { Chip, Field } from "@/components/garderobe";
+import { useStoredValueHint } from "@/components/style-rule-preview";
 import type { BlankDef } from "@/lib/domain/style-rules/templates";
 
 type TextBlank = Extract<BlankDef, { kind: "text" }>;
 
+const SUGGESTIONS_SHOWN = 8;
+
+/** One blank in a rule. The suggestions narrow as the person types. */
 export function StyleRuleBlankInput({
   blank,
+  valueType,
   value,
-  onChange,
-  helperText,
+  onChange
 }: {
   blank: TextBlank;
+  valueType: string;
   value: string;
   onChange: (value: string) => void;
-  helperText?: string | null;
 }) {
+  const hint = useStoredValueHint(valueType, value);
+  const typed = value.trim().toLowerCase();
+  const isSuggestion = blank.suggestions.includes(value);
+  const suggestions = blank.suggestions
+    .filter((suggestion) => isSuggestion || suggestion.toLowerCase().includes(typed))
+    .slice(0, SUGGESTIONS_SHOWN);
+  // A chosen suggestion stays in view, even when it is not one of the first few.
+  if (isSuggestion && !suggestions.includes(value)) suggestions[SUGGESTIONS_SHOWN - 1] = value;
+
   return (
-    <div className="inline-flex flex-col gap-2">
-      <input
-        type="text"
+    <div>
+      <Field
+        label={blank.label}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={blank.label}
-        className="min-w-[120px] border border-[var(--line)] bg-[var(--cream)] px-3 py-1.5 text-sm outline-none"
+        hint={hint}
+        autoComplete="off"
+        onChange={(event) => onChange(event.target.value)}
       />
-      {blank.suggestions.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 max-w-xs">
-          {blank.suggestions.map((s) => (
-            <button
-              key={s}
+      {suggestions.length > 0 ? (
+        <div className="flex flex-wrap gap-s4 pt-s8" role="group" aria-label={`suggestions for ${blank.label}`}>
+          {suggestions.map((suggestion) => (
+            <Chip
+              key={suggestion}
               type="button"
-              onClick={() => onChange(s)}
-              className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
-                value === s
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                  : "border-[var(--line)] bg-white text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-              }`}
+              pressed={value === suggestion}
+              onClick={() => onChange(suggestion)}
             >
-              {s}
-            </button>
+              {suggestion}
+            </Chip>
           ))}
         </div>
-      )}
-      {helperText ? (
-        <p className="max-w-xs text-[11px] leading-5 text-[var(--muted)]">{helperText}</p>
       ) : null}
     </div>
   );

@@ -41,10 +41,10 @@ export function PaywallGate({ unlocked, feature, teaserLabel, upgradeUrl, childr
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full flex-col items-start gap-1 rounded-[4px] border border-dashed border-[rgba(30,26,23,.3)] px-6 py-10 text-left"
+        className="w-full rounded-control border border-dashed border-line-control px-s20 py-s32 text-left hover:border-ink"
       >
-        <span className="text-[14px] text-[var(--ink)]">{teaserLabel}</span>
-        <span className="text-[11.5px] text-[var(--stone)]">unlock with garderobe plus</span>
+        <span className="block text-statement text-ink">{teaserLabel}</span>
+        <span className="block pt-s4 text-body text-slate">unlock with garderobe plus</span>
       </button>
       <PaywallInterruptSheet open={open} onClose={() => setOpen(false)} feature={feature} upgradeUrl={upgradeUrl} />
     </>

@@ -1,0 +1,22 @@
+[
+  {"name": "Adelaide", "postcode": "5000", "lat": -34.9285, "lng": 138.6007},
+  {"name": "North Adelaide", "postcode": "5006", "lat": -34.9081, "lng": 138.5942},
+  {"name": "Norwood", "postcode": "5067", "lat": -34.9203, "lng": 138.6295},
+  {"name": "Unley", "postcode": "5061", "lat": -34.9497, "lng": 138.6062},
+  {"name": "Glenelg", "postcode": "5045", "lat": -34.9805, "lng": 138.5183},
+  {"name": "Prospect", "postcode": "5082", "lat": -34.8814, "lng": 138.5942},
+  {"name": "Burnside", "postcode": "5066", "lat": -34.9328, "lng": 138.6428},
+  {"name": "Walkerville", "postcode": "5081", "lat": -34.8994, "lng": 138.6103},
+  {"name": "West Lakes", "postcode": "5021", "lat": -34.8686, "lng": 138.5028},
+  {"name": "Henley Beach", "postcode": "5022", "lat": -34.9161, "lng": 138.4956},
+  {"name": "Mawson Lakes", "postcode": "5095", "lat": -34.8083, "lng": 138.6161},
+  {"name": "Modbury", "postcode": "5092", "lat": -34.8306, "lng": 138.6842},
+  {"name": "Marion", "postcode": "5043", "lat": -35.0092, "lng": 138.5586},
+  {"name": "Brighton", "postcode": "5048", "lat": -35.0161, "lng": 138.5217},
+  {"name": "Mitcham", "postcode": "5062", "lat": -34.9781, "lng": 138.6194},
+  {"name": "St Peters", "postcode": "5069", "lat": -34.9042, "lng": 138.6153},
+  {"name": "Campbelltown", "postcode": "5074", "lat": -34.8969, "lng": 138.6614},
+  {"name": "Port Adelaide", "postcode": "5015", "lat": -34.8464, "lng": 138.5031},
+  {"name": "Semaphore", "postcode": "5019", "lat": -34.8386, "lng": 138.4886},
+  {"name": "Hindmarsh", "postcode": "5007", "lat": -34.9067, "lng": 138.5722}
+]

@@ -6,6 +6,8 @@ import type { PipelineAnalyzeResponse } from "./index";
 import { directUploadAdapter, outfitDecompositionAdapter, type ReviewDraftAdapterPayload, type IngestionAdapterKind } from "./adapters";
 import type { Json, TablesInsert } from "@/types/database";
 import sharp from "sharp";
+import { logger } from "@/lib/observability/logger";
+import { signStoragePaths } from "@/lib/domain/wardrobe/signed-urls";
 import { validateImageUpload } from "./limits";
 import type { OpenRouterAnalyzeResponse } from "./openrouter-analyser";
 
@@ -137,7 +139,7 @@ export async function createDraftsFromPipelineResult(
     await supabase.storage.from("garment-cutouts").remove([cutoutStoragePath]);
   }
 
-  await attachDuplicateHints(supabase, drafts);
+  await attachDuplicateHints({ supabase, userId: user.id }, drafts);
 
   return drafts.map((draft) => draft.draftId);
 }
@@ -148,20 +150,25 @@ export async function createDraftsFromPipelineResult(
  * a side-by-side, never so the pipeline can drop or merge it on its own.
  */
 async function attachDuplicateHints(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  ctx: ServiceContext,
   drafts: Array<{
     draftId: string;
     garment: PipelineAnalyzeResponse["garments"][number];
     draftPayload: ReviewDraftAdapterPayload;
   }>
 ) {
+  const { supabase } = ctx;
   const { findSimilarGarments } = await import("./duplicates");
 
   for (const draft of drafts) {
     const embedding = draft.draftPayload.embedding;
     if (!embedding || embedding.length === 0) continue;
 
-    const match = await findSimilarGarments(embedding).catch(() => null);
+    const match = await findSimilarGarments(embedding, { ctx }).catch((error: unknown) => {
+      // A missing hint must not block the draft, but it should not disappear unnoticed.
+      logger.error("duplicate_check_failed", error, { draftId: draft.draftId });
+      return null;
+    });
     if (!match) continue;
 
     const { data: existing } = await supabase
@@ -825,19 +832,9 @@ export async function listPendingDrafts(): Promise<PendingDraft[]> {
 
   const cropPaths = [...cropPathsByDraftId.values()];
   if (cropPaths.length) {
-    const { data: signedCrops, error: signedCropsError } = await supabase.storage
-      .from("garment-cutouts")
-      .createSignedUrls(cropPaths, 60 * 60);
-
-    if (!signedCropsError) {
-      const signedCropByPath = new Map(
-        signedCrops
-          .filter((item) => Boolean(item.path))
-          .map((item) => [item.path as string, item.signedUrl ?? null])
-      );
-      for (const [draftId, path] of cropPathsByDraftId) {
-        cropUrlsByDraftId.set(draftId, signedCropByPath.get(path) ?? null);
-      }
+    const signedCrops = await signStoragePaths(supabase, user.id, "garment-cutouts", cropPaths);
+    for (const [draftId, path] of cropPathsByDraftId) {
+      cropUrlsByDraftId.set(draftId, signedCrops.get(path) ?? null);
     }
   }
 
@@ -885,21 +882,7 @@ export async function listPendingDrafts(): Promise<PendingDraft[]> {
       continue;
     }
 
-    const { data: signedUrls, error: signedUrlsError } = await supabase.storage
-      .from(bucket)
-      .createSignedUrls(paths, 60 * 60);
-
-    if (signedUrlsError) {
-      throw new Error(signedUrlsError.message);
-    }
-
-    const signedUrlByPath = new Map<string, string | null>();
-
-    for (const signedUrl of signedUrls) {
-      if (signedUrl.path) {
-        signedUrlByPath.set(signedUrl.path, signedUrl.signedUrl ?? null);
-      }
-    }
+    const signedUrlByPath = await signStoragePaths(supabase, user.id, bucket, paths);
 
     for (const sourceId of sourceIds) {
       const path = imagePathBySourceId.get(sourceId);

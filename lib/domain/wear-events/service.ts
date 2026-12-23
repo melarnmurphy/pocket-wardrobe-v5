@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getRequiredUser } from "@/lib/auth";
 import { createWearEventSchema, wearEventSchema } from "@/lib/domain/wear-events";
 import { getFeatureImagePath } from "@/lib/domain/wardrobe/service";
+import { signGarmentImagePaths, signStoragePaths } from "@/lib/domain/wardrobe/signed-urls";
 import type { ServiceContext } from "@/lib/domain/service-context";
 import type { Database, TablesInsert } from "@/types/database";
 
@@ -313,49 +314,15 @@ export async function listRecentWearEvents(limit = 10, ctx?: ServiceContext): Pr
     }
   }
 
-  const previewUrlsByPath = new Map<string, string | null>();
-  const imagePaths = Array.from(featureImagePathByGarment.values());
-
-  if (imagePaths.length) {
-    const { data: signedUrls, error: signedUrlsError } = await supabase.storage
-      .from("garment-originals")
-      .createSignedUrls(imagePaths, 60 * 60);
-
-    if (signedUrlsError) {
-      throw new Error(signedUrlsError.message);
-    }
-
-    for (const signedUrl of signedUrls) {
-      if (signedUrl.path) {
-        previewUrlsByPath.set(signedUrl.path, signedUrl.signedUrl ?? null);
-      }
-    }
-  }
-
-  const wearEventPhotoUrlByPath = new Map<string, string | null>();
-  const wearEventPhotoPaths = Array.from(
-    new Set(
-      parsedEvents
-        .map((event) => event.photo_storage_path)
-        .filter((path): path is string => Boolean(path))
+  const [previewUrlsByPath, wearEventPhotoUrlByPath] = await Promise.all([
+    signGarmentImagePaths(supabase, user.id, [...featureImagePathByGarment.values()]),
+    signStoragePaths(
+      supabase,
+      user.id,
+      "wear-event-photos",
+      parsedEvents.flatMap((event) => (event.photo_storage_path ? [event.photo_storage_path] : []))
     )
-  );
-
-  if (wearEventPhotoPaths.length) {
-    const { data: signedPhotoUrls, error: signedPhotoUrlsError } = await supabase.storage
-      .from("wear-event-photos")
-      .createSignedUrls(wearEventPhotoPaths, 60 * 60);
-
-    if (signedPhotoUrlsError) {
-      throw new Error(signedPhotoUrlsError.message);
-    }
-
-    for (const signedUrl of signedPhotoUrls) {
-      if (signedUrl.path) {
-        wearEventPhotoUrlByPath.set(signedUrl.path, signedUrl.signedUrl ?? null);
-      }
-    }
-  }
+  ]);
 
   return parsedEvents.map((event) =>
     recentWearEventListSchema.parse({

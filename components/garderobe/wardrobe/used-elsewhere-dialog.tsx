@@ -8,15 +8,17 @@ type UsedElsewhereDialogProps = {
   hasActiveListing: boolean;
   onClose: () => void;
   onArchiveInstead: () => void;
+  pending?: boolean;
 };
 
-/** 18b / w6c — refuse to delete a piece that's used elsewhere; offer to archive it. */
+/** Explains why a piece cannot be deleted, and offers to archive it instead. */
 export function UsedElsewhereDialog({
   open,
   activeOutfitCount,
   hasActiveListing,
   onClose,
-  onArchiveInstead
+  onArchiveInstead,
+  pending = false
 }: UsedElsewhereDialogProps) {
   const parts = [
     activeOutfitCount > 0 ? `${activeOutfitCount} saved look${activeOutfitCount === 1 ? "" : "s"}` : null,
@@ -28,9 +30,11 @@ export function UsedElsewhereDialog({
       open={open}
       onClose={onClose}
       title="this piece is used elsewhere"
-      description={`It's in ${parts.join(" and ")}. Archive it instead, so it leaves the wardrobe without breaking those.`}
+      description={`It's in ${parts.join(" and ")}. Archive it instead, and those stay whole.`}
       cancelLabel="cancel"
       confirmLabel="archive instead"
+      confirmPending={pending}
+      confirmPendingLabel="archiving"
       onConfirm={onArchiveInstead}
     />
   );

@@ -74,9 +74,26 @@ const billingEnvSchema = z.object({
   ADMIN_EMAILS: optionalCsvString
 });
 
+const LOCAL_BACKEND_URL = "http://localhost:8001";
+
+/**
+ * The Python API that owns the marketplace rules (backend/). It has its own
+ * schema so that calling it does not depend on unrelated keys. A deployment
+ * without the address fails loudly rather than calling localhost.
+ */
+const backendEnvSchema = z.object({
+  BACKEND_URL: optionalUrl.transform((url, context) => {
+    if (url) return url;
+    if (process.env.NODE_ENV !== "production") return LOCAL_BACKEND_URL;
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "BACKEND_URL is required in production." });
+    return z.NEVER;
+  })
+});
+
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 export type BillingEnv = z.infer<typeof billingEnvSchema>;
+export type BackendEnv = z.infer<typeof backendEnvSchema>;
 
 export function getPublicEnv(): PublicEnv {
   return publicEnvSchema.parse({
@@ -123,4 +140,8 @@ export function getBillingEnv(): BillingEnv {
     BILLING_SYNC_SECRET: process.env.BILLING_SYNC_SECRET,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS
   });
+}
+
+export function getBackendEnv(): BackendEnv {
+  return backendEnvSchema.parse({ BACKEND_URL: process.env.BACKEND_URL });
 }

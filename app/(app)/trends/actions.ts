@@ -16,7 +16,6 @@ import {
 } from "@/lib/domain/trends/service";
 import type { UserTrendMatch, UserTrendMatchWithSignal, TrendSignalWithColour } from "@/lib/domain/trends/index";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
-import { createClient } from "@/lib/supabase/server";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
 export interface TrendMatchWithSignal {
@@ -68,39 +67,16 @@ export async function loadTrendsPageData(): Promise<TrendsPageData> {
   ];
   const garmentPreviews: Record<string, GarmentPreview> = {};
 
-  if (allGarmentIds.length > 0) {
-    const supabase = await createClient();
-    const { data: garments } = await supabase
-      .from("garments")
-      .select(
-        "id,title,garment_images(storage_path,image_type,created_at,id,garment_id,width,height)"
-      )
-      .in("id", allGarmentIds);
-
-    for (const g of (garments ?? []) as Array<{
-      id: string;
-      title: string;
-      garment_images: Array<{
-        storage_path: string;
-        image_type: string;
-        created_at: string;
-      }> | null;
-    }>) {
-      const images = g.garment_images ?? [];
-      const featureImage =
-        images.find((img) => img.image_type === "cutout") ??
-        images.find((img) => img.image_type === "cropped") ??
-        images.find((img) => img.image_type === "thumbnail") ??
-        images[0];
-
-      let preview_url: string | null = null;
-      if (featureImage?.storage_path) {
-        const { data: urlData } = supabase.storage
-          .from("garment-images")
-          .getPublicUrl(featureImage.storage_path);
-        preview_url = urlData?.publicUrl ?? null;
-      }
-      garmentPreviews[g.id] = { id: g.id, title: g.title, preview_url };
+  // The wardrobe list above already carries a signed photo for each piece.
+  const garmentById = new Map(garments.map((garment) => [garment.id, garment]));
+  for (const id of allGarmentIds) {
+    const garment = garmentById.get(id);
+    if (garment) {
+      garmentPreviews[id] = {
+        id,
+        title: garment.title ?? garment.category,
+        preview_url: garment.preview_url
+      };
     }
   }
 

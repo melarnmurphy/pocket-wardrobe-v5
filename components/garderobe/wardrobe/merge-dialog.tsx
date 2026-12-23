@@ -8,17 +8,20 @@ type MergeDialogProps = {
   targetTitle: string;
   onClose: () => void;
   onConfirm: () => void;
+  pending?: boolean;
 };
 
-/** 18a / w6c — "merge these two". */
-export function MergeDialog({ open, sourceTitle, targetTitle, onClose, onConfirm }: MergeDialogProps) {
+/** Asks before two records of one piece become one. */
+export function MergeDialog({ open, sourceTitle, targetTitle, onClose, onConfirm, pending = false }: MergeDialogProps) {
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="merge these two?"
-      description={`"${sourceTitle}" will merge into "${targetTitle}". Wear history moves across; this can't be undone.`}
+      description={`The wears of ${sourceTitle} move onto ${targetTitle}, and ${sourceTitle} goes. This cannot be undone.`}
       confirmLabel="merge"
+      confirmPending={pending}
+      confirmPendingLabel="merging"
       onConfirm={onConfirm}
     />
   );

@@ -39,7 +39,7 @@ vi.mock("@/lib/auth", () => ({
   getRequiredUser: vi.fn(async () => ({ id: "11111111-1111-1111-1111-111111111111" }))
 }));
 
-describe("confirmAge / declineAge / markSafetyBriefSeen", () => {
+describe("profile updates", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     eqMock.mockReturnValue({ eq: eqMock, error: null });
@@ -61,6 +61,18 @@ describe("confirmAge / declineAge / markSafetyBriefSeen", () => {
     const { declineAge } = await import("@/lib/domain/profile/service");
     await declineAge();
     expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ age_declined_at: expect.any(String) }));
+  });
+
+  it("clearSuburb clears the coordinates with the name", async () => {
+    const { clearSuburb } = await import("@/lib/domain/profile/service");
+    await clearSuburb();
+    expect(updateMock).toHaveBeenCalledWith({ suburb: null, suburb_lat: null, suburb_lng: null });
+  });
+
+  it("updateLocalName leaves the suburb alone", async () => {
+    const { updateLocalName } = await import("@/lib/domain/profile/service");
+    await updateLocalName("  esther ");
+    expect(updateMock).toHaveBeenCalledWith({ local_name: "esther" });
   });
 
   it("markSafetyBriefSeen sets local_safety_brief_seen_at", async () => {

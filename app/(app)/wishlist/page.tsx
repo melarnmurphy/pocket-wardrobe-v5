@@ -1,15 +1,20 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
 import { listWishlist } from "@/lib/domain/wishlist/service";
 import { AuthenticationError } from "@/lib/auth";
 import { AuthRequiredCard } from "@/components/auth-required-card";
-import { Chip } from "@/components/garderobe";
+import { Chip, FilterBar, PageHeader, PillLink, formatAud } from "@/components/garderobe";
+import { ListPage } from "@/components/garderobe/templates";
 import { AddWishlistForm } from "./add-wishlist-form";
 import { WishlistList } from "./wishlist-list";
 
 type SortKey = "unlocks" | "priceDrop" | "saved";
 
-/** 15a / w3a — the things you want, ranked by how many looks each unlocks. */
+const SORT_LABELS: Record<SortKey, string> = {
+  unlocks: "unlocks most",
+  priceDrop: "price drop",
+  saved: "recently saved"
+};
+
+/** 15a / w3a: the things you want, ranked by how many looks each unlocks. */
 export default async function WishlistPage({
   searchParams
 }: {
@@ -31,43 +36,59 @@ export default async function WishlistPage({
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
 
+    const pricedItems = items.filter((item) => item.price_cents !== null);
+    const totalCents = pricedItems.reduce((total, item) => total + (item.price_cents ?? 0), 0);
+    const summary = [
+      `${items.length} piece${items.length === 1 ? "" : "s"}`,
+      pricedItems.length > 0 ? `${formatAud(totalCents)} all up` : null
+    ];
+
     return (
-      <div className="mx-auto max-w-[560px] px-5 py-6 pb-16">
-        <Link href="/wardrobe" className="inline-flex items-center gap-1 text-[12.5px] text-[var(--stone)]">
-          <ChevronLeft size={14} strokeWidth={1.5} />
-          wardrobe
-        </Link>
-
-        <WishlistList items={sorted} />
-        <p className="pt-2 text-[12.5px] leading-[1.5] text-[var(--slate)]">
-          you want, ranked by how many looks each would unlock
-        </p>
-
-        <div className="mt-5 flex flex-wrap gap-[7px]">
-          {(["unlocks", "priceDrop", "saved"] as const).map((value) => (
-            <Link key={value} href={`/wishlist?sort=${value}`} className="inline-block">
-              <Chip variant={sort === value ? "selected" : "available"}>
-                {value === "unlocks" ? "unlocks most" : value === "priceDrop" ? "price drop" : "saved"}
-              </Chip>
-            </Link>
-          ))}
+      <ListPage
+        header={
+          <PageHeader
+            title="wishlist"
+            back={{ href: "/wardrobe", label: "wardrobe" }}
+            summary={summary.filter(Boolean).join(" · ")}
+            actions={
+              <span className="md:hidden">
+                <PillLink href="#add-a-piece" size="compact" variant="secondary" fullWidth={false}>
+                  add a piece
+                </PillLink>
+              </span>
+            }
+          />
+        }
+        filters={
+          items.length > 1 ? (
+            <FilterBar label="sort your wishlist" result={`showing ${items.length}`}>
+              {(Object.keys(SORT_LABELS) as SortKey[]).map((value) => (
+                <Chip key={value} href={`/wishlist?sort=${value}`} pressed={sort === value}>
+                  {SORT_LABELS[value]}
+                </Chip>
+              ))}
+            </FilterBar>
+          ) : undefined
+        }
+      >
+        <div className="grid gap-s46 md:grid-cols-12">
+          <div className="min-w-0 md:col-span-7">
+            <WishlistList items={sorted} />
+          </div>
+          <section id="add-a-piece" className="min-w-0 scroll-mt-s20 md:col-span-5">
+            <h2 className="pb-s20 text-section text-ink">add a piece</h2>
+            <AddWishlistForm />
+          </section>
         </div>
-
-        <section className="mt-8 border-t border-[rgba(30,26,23,.14)] pt-6">
-          <p className="pb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--stone)]">
-            paste a link
-          </p>
-          <AddWishlistForm />
-        </section>
-      </div>
+      </ListPage>
     );
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return (
         <AuthRequiredCard
           next="/wishlist"
-          title="Sign in with Supabase to view your wishlist."
-          description="This page reads user-owned tables protected by RLS, so it requires an authenticated Supabase session."
+          title="sign in to see your wishlist"
+          description="Your wishlist is private to you. Sign in and you will come straight back here."
         />
       );
     }
