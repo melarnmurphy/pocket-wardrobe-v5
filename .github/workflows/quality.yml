@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
 
+env:
+  # The website cannot build without these two. Nothing answers at this address,
+  # so no check can reach a real project.
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-for-checks
+
 jobs:
   web:
     runs-on: ubuntu-latest

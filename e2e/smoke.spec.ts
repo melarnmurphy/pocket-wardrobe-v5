@@ -37,7 +37,8 @@ test("signed-out onboarding goes to sign-in", async ({ page }) => {
 test("protected wardrobe entry does not expose private data to signed-out users", async ({ page }) => {
   await page.goto("/wardrobe");
   await expect(page.getByRole("link", { name: /^sign in$/i }).first()).toBeVisible();
-  await expect(page.getByText("authentication required", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "sign in to see this page" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("img")).toHaveCount(0);
 });
 
 test("signed-out users cannot enqueue private photo processing", async ({ request }) => {
