@@ -74,9 +74,19 @@ export default async function MyListingsPage() {
 
 - Every template renders `main`. Pass `as="div"` only when a layout already supplies one.
 - `SplitView` shows one side at a time on a phone. Set `active` from the route, so that the back button works.
-- `MapListPage` takes any map as a slot. On a phone it starts with the list and has its own list or map switch, so a page never adds one. The list always holds everything the map shows, because a map cannot be the only way to reach a listing.
+- `MapListPage` takes any map as a slot. On a phone it starts with the list, and it hands `filters` a list or map switch to place beside the result count. The list always holds everything the map shows, because a map cannot be the only way to reach a listing.
 - `PageFrame`, `PageSection` and `CardGrid` are the pieces templates are made from. Use them inside a slot.
 - A page has one content width, which its headings, copy and blocks all share. Copy is never capped narrower than the heading above it.
+
+## Phone layout
+
+A phone is any width under 768px, which is Tailwind's `md:`.
+
+- `MobileTabBar` holds five places: today, wardrobe, looks, resale and me. `showsTabBar` in `components/nav-items.ts` lists the pages that have it. A page opened from one of those has a `BackLink` instead.
+- A bar pinned to the foot of the screen uses the `dock` class, which keeps it above the tab bar and the phone's own home indicator.
+- `FilterBar` keeps its chips on one line that scrolls. The `scroll-row` class does the same for any other row of chips.
+- A chip that opens a list opens it in a `BottomSheet`, because a menu under a scrolling row would be cut off.
+- Everything a finger presses is at least 44px high, and a form field's text is at least 16px so that an iPhone does not zoom in.
 
 ## Primitives
 

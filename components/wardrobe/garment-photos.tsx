@@ -1,9 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { CutoutTile, PillButton } from "@/components/garderobe";
+import { CutoutTile, PillButton, StoredImage } from "@/components/garderobe";
 import { UploadFailedDialog } from "@/components/garderobe/wardrobe/upload-failed-dialog";
 import { GarmentImageUpload } from "@/components/garment-image-upload";
 import type { WardrobeAction } from "@/components/wardrobe/types";
@@ -74,7 +73,7 @@ export function GarmentPhotos({
             className={`relative w-[55px] shrink-0 overflow-hidden rounded-tile border bg-paper ${photo.id === viewed?.id ? "border-ink" : "border-transparent hover:border-line-control"}`}
           >
             {photo.preview_url ? (
-              <Image src={photo.preview_url} alt="" fill unoptimized sizes="55px" className="object-contain" />
+              <StoredImage src={photo.preview_url} alt="" fill sizes="55px" className="object-contain" />
             ) : null}
           </button>
         ))}

@@ -39,6 +39,8 @@ class ListingPage:
     viewed: ViewedListing
     seller: PublicSeller | None
     photo_urls: Mapping[PhotoPath, str]
+    removed_after_report: bool = False
+    """Only ever true for the seller."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +104,8 @@ class ListingService:
             self._photos.sign(listing.photos),
             self._count_view(listing, is_mine),
         )
-        return ListingPage(ViewedListing(listing, is_mine, thread_id), seller, signed)
+        removed = is_mine and details is not None and details.removed_after_report
+        return ListingPage(ViewedListing(listing, is_mine, thread_id), seller, signed, removed)
 
     async def mine(
         self, statuses: Sequence[ListingStatus], *, limit: int, offset: int

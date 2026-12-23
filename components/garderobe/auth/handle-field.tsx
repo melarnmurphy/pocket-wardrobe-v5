@@ -21,18 +21,18 @@ type HandleFieldProps = {
 export function HandleField({ value, status }: HandleFieldProps) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[9px] font-semibold uppercase tracking-[0.2em] text-[var(--ink)]">handle</span>
-      <div className="flex h-12 items-center gap-1 rounded-[4px] border border-[var(--line)] bg-white px-3.5">
-        <span className="text-[14.5px] text-[var(--stone)]">@</span>
-        <span className="text-[14.5px] text-[var(--ink)]">{value}</span>
+      <span className="text-ink label-caps">handle</span>
+      <div className="flex h-12 items-center gap-1 rounded-control border border-line-control bg-cream px-s14">
+        <span className="text-item text-ink-meta">@</span>
+        <span className="text-item text-ink">{value}</span>
         {status === "available" ? (
-          <span className="ml-auto text-[11px] font-medium text-[#4f6350]">available</span>
+          <span className="ml-auto text-meta font-medium text-ink">available</span>
         ) : null}
         {status === "taken" ? (
-          <span className="ml-auto text-[11px] font-medium text-red-700">already taken, try another</span>
+          <span className="ml-auto text-meta font-medium text-oxblood">already taken, try another</span>
         ) : null}
         {status === "checking" ? (
-          <span className="ml-auto text-[11px] font-medium text-[var(--stone)]">checking...</span>
+          <span className="ml-auto text-meta text-ink-meta">checking...</span>
         ) : null}
       </div>
     </div>

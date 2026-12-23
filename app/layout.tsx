@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { NavigationProgress } from "@/components/navigation-progress";
 import "./globals.css";
@@ -44,8 +44,18 @@ const monoFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Pocket Wardrobe",
-  description: "A wardrobe operating system for explainable styling, wear tracking, and trend matching."
+  title: "Garderobe",
+  applicationName: "Garderobe",
+  description: "Your wardrobe in one place: what you own, what you wear, and what to sell nearby.",
+  appleWebApp: { title: "Garderobe" },
+  // Prices and times are not phone numbers.
+  formatDetection: { telephone: false }
+};
+
+export const viewport: Viewport = {
+  // The page runs under a notch, and safe-area insets keep its content clear of one.
+  viewportFit: "cover",
+  themeColor: "#f3eee6"
 };
 
 export default function RootLayout({

@@ -217,7 +217,12 @@ export function TemplateExamples() {
         <MapListPage
           as="div"
           header={<PageHeader as="h4" title="nearby" summary="6 pieces within 15 km of norwood." />}
-          filters={<DistanceFilter label="filter nearby pieces" />}
+          filters={(viewSwitch) => (
+            <>
+              <DistanceFilter label="filter nearby pieces" />
+              <div className="pt-s14">{viewSwitch}</div>
+            </>
+          )}
           map={
             <div className="flex h-full items-center justify-center p-s20 text-center text-body text-slate">
               The map goes here.

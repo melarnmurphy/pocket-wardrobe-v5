@@ -36,6 +36,10 @@ def _refusal_for(token: str) -> DomainError | None:
             return ConflictError("Something has changed. Refresh the page and try again.")
         case "invalid":
             return InvalidError("Some of those details are not valid. Check them and try again.")
+        case "removed_after_report":
+            return ForbiddenError(
+                "This piece was taken down after a report, so it cannot be listed again."
+            )
         case _:
             return None
 
@@ -163,7 +167,12 @@ class SupabaseSession:
         if response.status_code == 401 or code in {"PGRST301", "PGRST303"}:
             return UnauthenticatedError()
         token = str(details.get("message") or "").strip()
-        refusal = _refusal_for(token) or _refusal_for(_SQLSTATE_TOKENS.get(code, ""))
+        detail = str(details.get("details") or "")
+        refusal = (
+            _refusal_for(detail)
+            or _refusal_for(token)
+            or _refusal_for(_SQLSTATE_TOKENS.get(code, ""))
+        )
         if refusal:
             return refusal
         logger.error("Supabase refused %s: status=%s code=%s", path, response.status_code, code)

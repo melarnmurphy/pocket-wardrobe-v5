@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient as createClient } from "@/lib/supabase/service";
 import { getServerEnv } from "@/lib/env";
+import { isAuthorisedCronRequest } from "@/lib/security/cron-auth";
 import { createNotification } from "@/lib/domain/notifications/service";
 
 export const dynamic = "force-dynamic";
@@ -18,18 +19,9 @@ export const dynamic = "force-dynamic";
 const COOLING_AFTER_DAYS = 21;
 const FLAT_AFTER_DAYS = 45;
 
-function isAuthorized(request: NextRequest, cronSecret: string | undefined): boolean {
-  if (!cronSecret) return false;
-  const bearer = request.headers.get("authorization");
-  if (bearer && bearer === `Bearer ${cronSecret}`) return true;
-  const custom = request.headers.get("x-cron-secret");
-  if (custom && custom === cronSecret) return true;
-  return false;
-}
-
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const env = getServerEnv();
-  if (!isAuthorized(request, env.CRON_SECRET)) {
+  if (!isAuthorisedCronRequest(request, env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 

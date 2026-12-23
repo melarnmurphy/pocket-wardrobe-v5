@@ -55,6 +55,28 @@ describe("categoryToRole", () => {
   it("maps earrings to jewellery", () => {
     expect(categoryToRole("gold earrings")).toBe("jewellery");
   });
+  it.each([
+    ["hoodie", "top"],
+    ["t-shirt", "top"],
+    ["shirt/blouse", "top"],
+    ["dresses", "dress"],
+    ["raincoat", "outerwear"],
+    ["cape", "outerwear"],
+    ["denim jacket", "outerwear"],
+    ["herringbone blazer", "outerwear"],
+    ["cropped trousers", "bottom"],
+    ["denim", "bottom"],
+    ["linen short", "bottom"],
+    ["short boots", "shoes"],
+    ["dress shoes", "shoes"],
+    ["laptop bag", "bag"],
+    ["flat cap", "accessory"],
+    ["accessories", "accessory"],
+    ["jewellery", "jewellery"],
+    ["string", "other"]
+  ])("maps %s to %s", (category, role) => {
+    expect(categoryToRole(category)).toBe(role);
+  });
   it("maps unknown category to other", () => {
     expect(categoryToRole("mystery item")).toBe("other");
   });

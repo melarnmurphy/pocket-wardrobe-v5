@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   directUploadAdapter,
-  inferOutfitItemRole,
   outfitDecompositionAdapter,
   parseProductPrice,
   productUrlAdapter,
@@ -30,6 +29,22 @@ describe("parseProductPrice", () => {
     expect(parseProductPrice("AUD 249.00")).toBe(249);
     expect(parseProductPrice("$1,299.95")).toBe(1299.95);
     expect(parseProductPrice(null)).toBeNull();
+  });
+
+  it.each([
+    ["1.299,00 €", 1299],
+    ["49,95", 49.95],
+    ["$49.95 - $89.95", 49.95],
+    ["249.000000", 249],
+    ["Rs. 1,299", 1299],
+    ["0.50", 0.5]
+  ])("reads %s as %d", (text, price) => {
+    expect(parseProductPrice(text)).toBe(price);
+  });
+
+  it("treats text without a number as unknown rather than free", () => {
+    expect(parseProductPrice("sold out")).toBeNull();
+    expect(parseProductPrice("")).toBeNull();
   });
 });
 
@@ -196,11 +211,18 @@ describe("receiptAdapter", () => {
 
 describe("outfitDecompositionAdapter", () => {
   it("maps detector vocabulary to canonical outfit roles", () => {
-    expect(inferOutfitItemRole("jacket", "bourbon wool jacket")).toBe("outerwear");
-    expect(inferOutfitItemRole("skirt", "bourbon mini skirt")).toBe("bottom");
-    expect(inferOutfitItemRole("boots", "black knee-high boots")).toBe("shoes");
-    expect(inferOutfitItemRole("handbag", "black leather bag")).toBe("bag");
-    expect(inferOutfitItemRole("earrings", "gold hoops")).toBe("jewellery");
+    const roleOf = (category: string, tag: string) =>
+      outfitDecompositionAdapter.buildDraft({
+        fileName: "full-look.jpg",
+        detected: { category, tag, confidence: 0.9, bbox: [0, 0, 1, 1], colour: "", material: "", style: "", embedding: [] }
+      }).role;
+
+    expect(roleOf("jacket", "bourbon wool jacket")).toBe("outerwear");
+    expect(roleOf("skirt", "bourbon mini skirt")).toBe("bottom");
+    expect(roleOf("boots", "black knee-high boots")).toBe("shoes");
+    expect(roleOf("handbag", "black leather bag")).toBe("bag");
+    expect(roleOf("earrings", "gold hoops")).toBe("jewellery");
+    expect(roleOf("top, t-shirt, sweatshirt", "string vest with ring detail")).toBe("top");
   });
 
   it("scaffolds an outfit-derived review draft without creating a garment", () => {

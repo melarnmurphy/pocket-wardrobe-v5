@@ -39,7 +39,7 @@ const STATUS_LABEL: Partial<Record<ListingStatus, string>> = {
 type ListingViewProps = { detail: ListingDetail; safety: SafetyRecord; openThreads: ThreadSummary[] };
 
 export function ListingView({ detail, safety, openThreads }: ListingViewProps) {
-  const { listing, seller, is_mine: isMine, my_thread_id: threadId } = detail;
+  const { listing, seller, is_mine: isMine, my_thread_id: threadId, removed_after_report: removed } = detail;
   const router = useRouter();
   const gate = useSafetyGate(safety);
   const [panel, setPanel] = useState<"offer" | "message" | "report" | "withdraw" | null>(null);
@@ -93,7 +93,7 @@ export function ListingView({ detail, safety, openThreads }: ListingViewProps) {
         </PillLink>
       ) : null}
       {takenDown ? (
-        listing.piece_id ? (
+        listing.piece_id && !removed ? (
           <PillLink size="compact" href={`/local/list/${listing.piece_id}`}>
             list it again
           </PillLink>
@@ -115,7 +115,7 @@ export function ListingView({ detail, safety, openThreads }: ListingViewProps) {
       ) : null}
       {threadId ? (
         <PillLink size="compact" href={`/local/threads/${threadId}`}>
-          open your conversation
+          open the chat
         </PillLink>
       ) : (
         <PillButton type="button" size="compact" onClick={() => setPanel("message")}>
@@ -125,18 +125,20 @@ export function ListingView({ detail, safety, openThreads }: ListingViewProps) {
     </>
   );
 
-  const ownerHasActions = openThreads.length > 0 || (takenDown ? Boolean(listing.piece_id) : listing.status !== "sold");
+  const ownerHasActions = openThreads.length > 0 || (takenDown ? Boolean(listing.piece_id) && !removed : listing.status !== "sold");
   const buyerHasActions = live || threadId !== null;
 
   const ownerNote = live
     ? openThreads.length
       ? "This is your listing, and people are asking about it."
       : "This is your listing. People near your suburb can see it now, and you will hear when someone writes."
-    : takenDown
-      ? "This is your listing. Nobody else can see it."
-      : listing.status === "sold"
-        ? "You sold this one, and it is being worn again."
-        : "This is your listing. It is held while the two of you arrange the handover, so its details stay as the buyer saw them.";
+    : removed
+      ? "Garderobe took this listing down after a report. It is no longer for sale, and this piece cannot be listed again."
+      : takenDown
+        ? "This is your listing. Nobody else can see it."
+        : listing.status === "sold"
+          ? "You sold this one, and it is being worn again."
+          : "This is your listing. It is held while the two of you arrange the handover, so its details stay as the buyer saw them.";
 
   return (
     <>
@@ -184,7 +186,7 @@ export function ListingView({ detail, safety, openThreads }: ListingViewProps) {
                 {listing.status === "sold"
                   ? "This piece has sold."
                   : takenDown
-                    ? "The seller has taken this piece down."
+                    ? "This piece has been taken down."
                     : "This piece is being held for someone else. It comes back if they change their mind."}
               </p>
             ) : null}

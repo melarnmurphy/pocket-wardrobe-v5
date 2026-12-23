@@ -34,7 +34,7 @@ export function BackLink({ href, label }: { href: string; label: string }) {
   return (
     <Link
       href={href as Route}
-      className="mb-s8 inline-flex min-h-8 items-center gap-s8 text-meta text-ink-meta hover:text-oxblood pointer-coarse:min-h-11"
+      className="mb-s8 inline-flex min-h-8 items-center gap-s8 text-meta text-ink-meta hover:text-oxblood max-md:-mt-s14 max-md:mb-s4 pointer-coarse:min-h-11"
     >
       <span aria-hidden="true">‹</span>
       {label}

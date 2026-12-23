@@ -1,5 +1,6 @@
 "use client";
 
+import { ResaleTabs } from "../resale-tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -382,8 +383,8 @@ export function ThreadsScreen({ threads: initialThreads, detail: initialDetail }
         active={openId ? "detail" : "list"}
         listHeader={
           <>
-            <BackLink href="/local/nearby" label="nearby" />
-            <h1 className="text-title text-ink">threads</h1>
+            <ResaleTabs />
+            <h1 className="text-title text-ink">messages</h1>
           </>
         }
         list={list}
@@ -392,7 +393,7 @@ export function ThreadsScreen({ threads: initialThreads, detail: initialDetail }
           openId && (detail || summary) ? (
             <div className="flex flex-col gap-s8">
               <div className="md:hidden">
-                <BackLink href="/local/threads" label="threads" />
+                <BackLink href="/local/threads" label="messages" />
               </div>
               <div className="flex items-center gap-s14">
                 <div className="w-[44px] shrink-0">

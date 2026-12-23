@@ -9,7 +9,12 @@ import {
   setGarmentPrimaryColourFamily,
   setGarmentPriceManually
 } from "@/lib/domain/wardrobe/service";
-import { getCanonicalWardrobeColour } from "@/lib/domain/wardrobe/colours";
+import {
+  ACCEPTABLE_DRAFT_COLUMNS,
+  buildDraftAcceptance,
+  draftMetadata,
+  type AcceptableDraft
+} from "@/lib/domain/wardrobe/draft-acceptance";
 import { z } from "zod";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { listStyleRules } from "@/lib/domain/style-rules/service";
@@ -17,15 +22,6 @@ import { categoryToRole, evaluateOutfitComposition } from "@/lib/domain/outfits/
 import { buildOutfitExplanation } from "@/lib/domain/outfits/explanation";
 import { saveOutfit } from "@/lib/domain/outfits/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
-
-const RECEIPT_LIKE_SOURCE_TYPES = new Set([
-  "receipt",
-  "forwarded_email",
-  "read_email",
-  "docket_photo",
-  "pdf",
-  "screenshot"
-]);
 
 export type DraftActionResult =
   | { status: "success"; garmentId?: string }
@@ -128,40 +124,27 @@ export async function acceptDraftAction(
         purchase_currency?: string;
       }
 ): Promise<DraftActionResult> {
-  let createdSourceId: string | null = null;
-
   try {
     const draftId = typeof input === "string" ? input : input.draftId;
     const user = await getRequiredUser();
     const supabase = await createClient();
 
-    const { data: draft, error } = await supabase
+    const { data, error } = await supabase
       .from("garment_drafts")
-      .select("id, source_id, draft_payload_json, status, garment_sources(storage_path, source_type, source_metadata_json)")
+      .select(ACCEPTABLE_DRAFT_COLUMNS)
       .eq("id", draftId)
       .eq("user_id", user.id)
       .single();
 
-    if (error || !draft) return { status: "error", message: "Draft not found." };
+    if (error || !data) return { status: "error", message: "Draft not found." };
+    const draft = data as unknown as AcceptableDraft;
 
     // Stale page guard: already actioned
-    if ((draft as { status: string }).status !== "pending") {
+    if (draft.status !== "pending") {
       return { status: "success" };
     }
 
-    const source = (draft as {
-      garment_sources?: {
-        storage_path: string | null;
-        source_type: string;
-        source_metadata_json: Record<string, unknown> | null;
-      } | null;
-    }).garment_sources;
-    createdSourceId = (draft as { source_id?: string | null }).source_id ?? null;
-    const p = (draft as { draft_payload_json: Record<string, unknown> }).draft_payload_json;
-    const draftMetadata =
-      p.metadata && typeof p.metadata === "object" && !Array.isArray(p.metadata)
-        ? (p.metadata as Record<string, unknown>)
-        : {};
+    const p = draft.draft_payload_json;
     const values = acceptDraftSchema.parse({
       draftId,
       title: typeof input === "string" ? String(p.title ?? p.tag ?? "") : input.title,
@@ -185,100 +168,23 @@ export async function acceptDraftAction(
             : undefined
           : input.purchase_currency
     });
-    const colour = values.colour?.trim() || (p.colour ? String(p.colour) : null);
-    const canonicalColour = getCanonicalWardrobeColour(colour);
-    const brand = values.brand?.trim() || (p.brand ? String(p.brand) : undefined);
-    const retailer =
-      values.retailer?.trim() || (p.retailer ? String(p.retailer) : undefined);
-    const purchasePrice =
-      values.purchase_price ??
-      (p.purchase_price == null || p.purchase_price === ""
-        ? undefined
-        : Number(p.purchase_price));
-    const purchaseCurrency =
-      values.purchase_currency?.trim() ||
-      (p.purchase_currency ? String(p.purchase_currency) : undefined);
-
-    const sourceId = createdSourceId;
-    if (!sourceId) throw new Error("Draft provenance is missing. Try uploading it again.");
-    const sourceType = typeof p.source_type === "string" ? p.source_type : null;
-    const priceSource = Number.isFinite(purchasePrice)
-      ? sourceType && RECEIPT_LIKE_SOURCE_TYPES.has(sourceType)
-        ? "receipt"
-        : sourceType === "product_url" || sourceType === "website_image"
-          ? "store"
-          : "manual"
-      : null;
-    const updatedDraftPayload = {
-      ...p,
-      title: values.title,
-      tag: values.title,
-      category: values.category,
-      colour,
-      brand: brand ?? null,
-      material: values.material?.trim() || null,
-      style: values.style?.trim() || null,
-      notes: values.notes?.trim() || null,
-      retailer: retailer ?? null,
-      purchase_price: Number.isFinite(purchasePrice) ? purchasePrice : null,
-      purchase_currency: purchaseCurrency || null
-    };
-    const cropPath = typeof p.crop_path === "string" && p.crop_path ? p.crop_path : null;
-    const imagePath = cropPath || (source?.source_type === "direct_upload" ? source.storage_path : null);
-    const garmentId = await acceptGarmentDraftTransaction({
-      userId: user.id,
-      draftId: values.draftId,
-      title: values.title,
-      category: values.category,
-      brand: brand ?? null,
-      material: values.material?.trim() || (p.material ? String(p.material) : null),
-      description: values.notes?.trim() || null,
-      retailer: retailer ?? null,
-      purchasePrice: Number.isFinite(purchasePrice) ? purchasePrice : null,
-      purchaseCurrency: purchaseCurrency || null,
-      priceSource,
-      colourFamily: canonicalColour?.family ?? null,
-      embedding: Array.isArray(p.embedding)
-        ? p.embedding.filter((value): value is number => typeof value === "number")
-        : null,
-      extractionMetadata: {
-        draft_source: typeof p.source_type === "string" ? p.source_type : "direct_upload",
-        draft_style: values.style?.trim() || (typeof p.style === "string" ? p.style : null),
-        draft_colour: colour,
-        draft_brand: brand ?? null,
-        draft_retailer: retailer ?? null,
-        source_id: sourceId,
-        ...draftMetadata
-      },
-      sourceId,
-      imageType: cropPath ? "cropped" : imagePath ? "original" : null,
-      imagePath,
-      imageWidth: cropPath && typeof p.crop_width === "number"
-        ? p.crop_width
-        : source?.source_metadata_json && typeof source.source_metadata_json.width === "number"
-          ? source.source_metadata_json.width
-          : null,
-      imageHeight: cropPath && typeof p.crop_height === "number"
-        ? p.crop_height
-        : source?.source_metadata_json && typeof source.source_metadata_json.height === "number"
-          ? source.source_metadata_json.height
-          : null,
-      draftPayload: updatedDraftPayload
-    });
+    const acceptance = buildDraftAcceptance(user.id, draft, values);
+    const garmentId = await acceptGarmentDraftTransaction(acceptance);
+    const extractedImageUrl = draftMetadata(p).extracted_image_url;
     if (
       p.source_type === "product_url" &&
-      typeof draftMetadata.extracted_image_url === "string" &&
-      draftMetadata.extracted_image_url.length > 0
+      typeof extractedImageUrl === "string" &&
+      extractedImageUrl.length > 0
     ) {
       try {
         const uploadedImage = await addGarmentImageFromUrl({
           garmentId,
-          imageUrl: draftMetadata.extracted_image_url,
+          imageUrl: extractedImageUrl,
           fileNameHint: values.title.replace(/\s+/g, "-").toLowerCase(),
           cropBox: null
         });
 
-        if (!canonicalColour && uploadedImage.colourAnalysis.inferredFamily) {
+        if (!acceptance.colourFamily && uploadedImage.colourAnalysis.inferredFamily) {
           await setGarmentPrimaryColourFamily({
             garmentId,
             primaryColourFamily: uploadedImage.colourAnalysis.inferredFamily

@@ -1,5 +1,5 @@
-import { promises as dns } from "node:dns";
-import net from "node:net";
+import { parseProductPrice } from "@/lib/domain/ingestion/adapters";
+import { fetchSafeRemoteUrl, readResponseBytesWithLimit } from "@/lib/security/safe-remote-url";
 
 const FETCH_TIMEOUT_MS = 6000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -9,48 +9,10 @@ export interface FetchedPrice {
   currency: string;
 }
 
-function isPrivateOrReservedIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    return false;
-  }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return lower === "::1" || lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd");
-  }
-  return false;
-}
-
-/**
- * source_url is a per-user-submitted string, so a cron fetching it
- * server-side is a real SSRF surface — refuse local/private targets before
- * ever calling fetch().
- */
-async function assertSafeUrl(url: URL): Promise<void> {
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Unsupported URL scheme.");
-  }
-  if (url.hostname === "localhost") {
-    throw new Error("Refusing to fetch a local address.");
-  }
-  const addresses = await dns.lookup(url.hostname, { all: true });
-  for (const { address } of addresses) {
-    if (isPrivateOrReservedIp(address)) {
-      throw new Error("Refusing to fetch a private address.");
-    }
-  }
-}
-
-function parsePriceToCents(raw: string): number | null {
-  const cleaned = raw.replace(/[^0-9.]/g, "");
-  if (!cleaned) return null;
-  const value = Number.parseFloat(cleaned);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 100);
+/** A shop often shows a price of 0 for a piece it no longer sells, so 0 is not a price. */
+function toPriceCents(raw: unknown): number | null {
+  const price = typeof raw === "number" ? raw : parseProductPrice(String(raw));
+  return price !== null && price > 0 ? Math.round(price * 100) : null;
 }
 
 function findOfferPrice(node: unknown, depth = 0): FetchedPrice | null {
@@ -65,7 +27,7 @@ function findOfferPrice(node: unknown, depth = 0): FetchedPrice | null {
         const offerObj = offer as Record<string, unknown>;
         const price = offerObj.price ?? offerObj.lowPrice;
         if (price !== undefined) {
-          const cents = parsePriceToCents(String(price));
+          const cents = toPriceCents(price);
           if (cents !== null) {
             const currency = typeof offerObj.priceCurrency === "string" ? offerObj.priceCurrency : "AUD";
             return { priceCents: cents, currency };
@@ -109,7 +71,7 @@ function extractPriceFromHtml(html: string): FetchedPrice | null {
     /<meta[^>]+property=["']product:price:currency["'][^>]+content=["']([A-Z]{3})["']/i
   );
   if (amountMatch) {
-    const cents = parsePriceToCents(amountMatch[1]);
+    const cents = toPriceCents(amountMatch[1]);
     if (cents !== null) {
       return { priceCents: cents, currency: currencyMatch?.[1] ?? "AUD" };
     }
@@ -125,55 +87,16 @@ function extractPriceFromHtml(html: string): FetchedPrice | null {
  * caller treats as "couldn't check this one," not an error.
  */
 export async function fetchPriceFromUrl(sourceUrl: string): Promise<FetchedPrice | null> {
-  let url: URL;
   try {
-    url = new URL(sourceUrl);
-  } catch {
-    return null;
-  }
-
-  try {
-    await assertSafeUrl(url);
-  } catch {
-    return null;
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-  let html: string;
-  try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      redirect: "follow",
+    const response = await fetchSafeRemoteUrl(sourceUrl, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { "user-agent": "Mozilla/5.0 (compatible; GarderobeWishlistBot/1.0)" }
     });
-    if (!response.ok || !response.body) {
-      html = response.ok ? await response.text() : "";
-      if (!html) return null;
-    } else {
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          received += value.byteLength;
-          if (received > MAX_RESPONSE_BYTES) {
-            await reader.cancel();
-            break;
-          }
-          chunks.push(value);
-        }
-      }
-      html = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf-8");
-    }
+    if (!response.ok) return null;
+    // The price is usually near the top, so the first part of a very long page is still worth reading.
+    const { bytes } = await readResponseBytesWithLimit(response, MAX_RESPONSE_BYTES);
+    return extractPriceFromHtml(new TextDecoder().decode(bytes));
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
-
-  return extractPriceFromHtml(html);
 }

@@ -193,9 +193,28 @@ def test_listing_detail_hides_a_private_wear_count(client: TestClient, world: Wo
     world.listings[LISTING] = a_listing(show_wear_count=False)
     buyer = client.get(f"/v1/listings/{LISTING}", headers=as_user(BUYER)).json()
     seller = client.get(f"/v1/listings/{LISTING}", headers=as_user(SELLER)).json()
-    assert set(buyer) == {"listing", "seller", "my_thread_id", "is_mine", "editing"}
+    assert set(buyer) == {
+        "listing",
+        "seller",
+        "my_thread_id",
+        "is_mine",
+        "removed_after_report",
+        "editing",
+    }
     assert (buyer["listing"]["wear_count"], seller["listing"]["wear_count"]) == (None, 4)
     assert "paid" not in json.dumps(buyer)
+
+
+def test_only_the_seller_learns_that_a_report_took_a_listing_down(
+    client: TestClient, world: World
+) -> None:
+    world.listings[LISTING] = a_listing(status=ListingStatus.WITHDRAWN)
+    world.removed.add(LISTING)
+    path = f"/v1/listings/{LISTING}"
+    assert client.get(path, headers=as_user(SELLER)).json()["removed_after_report"] is True
+    assert client.get(path, headers=as_user(BUYER)).json()["removed_after_report"] is False
+    shelf = client.get("/v1/listings/mine", headers=as_user(SELLER)).json()
+    assert [item["removed_after_report"] for item in shelf["listings"]] == [True]
 
 
 def test_price_guide_is_for_the_owner_only(client: TestClient) -> None:

@@ -179,6 +179,27 @@ async def test_private_details_come_from_their_function() -> None:
     assert await listings.private_details(LISTING) is None
 
 
+async def test_a_removal_is_read_when_the_database_reports_one() -> None:
+    row = {
+        **LISTING_ROW,
+        "status": "withdrawn",
+        "wear_count_at_listing": 7,
+        "agreed_price_cents": None,
+        "sold_for_cents": None,
+        "removed_after_report": True,
+    }
+    supabase = Supabase(ok({"listings": [row], "total": 1}))
+    shelf = await SupabaseListingRepository(supabase.session).own([], 1, 0)
+    assert shelf.listings[0].details.removed_after_report
+
+
+async def test_listing_a_removed_piece_again_is_explained() -> None:
+    body = {"code": "P0001", "message": "forbidden", "details": "removed_after_report"}
+    supabase = Supabase(httpx.Response(400, json=body))
+    with pytest.raises(ForbiddenError, match="taken down after a report"):
+        await SupabaseListingRepository(supabase.session).create(new_listing(), SELLER)
+
+
 @pytest.mark.parametrize(
     ("listing", "holds"),
     [

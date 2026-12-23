@@ -220,18 +220,22 @@ class PrivateDetailsRow(BaseModel):
     agreed_price_cents: int | None
     sold_for_cents: int | None
     wear_count_at_listing: int | None
+    removed_after_report: bool = False
+    """Absent until migration 20261223093000 has run."""
 
     def to_domain(self) -> PrivateDetails:
         return PrivateDetails(
             agreed_price=_money(self.agreed_price_cents),
             sold_for=_money(self.sold_for_cents),
             wear_count=self.wear_count_at_listing,
+            removed_after_report=self.removed_after_report,
         )
 
 
 class OwnListingRow(ListingRow):
     agreed_price_cents: int | None
     sold_for_cents: int | None
+    removed_after_report: bool = False
 
     def to_own(self) -> OwnListing:
         return OwnListing(
@@ -240,6 +244,7 @@ class OwnListingRow(ListingRow):
                 agreed_price=_money(self.agreed_price_cents),
                 sold_for=_money(self.sold_for_cents),
                 wear_count=self.wear_count_at_listing,
+                removed_after_report=self.removed_after_report,
             ),
         )
 

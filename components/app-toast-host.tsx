@@ -70,7 +70,7 @@ export function AppToastHost() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[80] flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(20px+var(--dock)+var(--dock-safe))] z-[80] flex justify-center px-4">
       <div className="flex w-full max-w-md flex-col items-center gap-3">
         {toasts.map((toast) => {
           const Icon = TOAST_ICONS[toast.tone ?? "success"];

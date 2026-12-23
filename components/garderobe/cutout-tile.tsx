@@ -1,5 +1,5 @@
-import Image from "next/image";
 import type { ReactNode } from "react";
+import { StoredImage } from "./stored-image";
 
 export type CutoutTileProps = {
   src: string | null;
@@ -39,11 +39,10 @@ export function CutoutTile({
       ].join(" ")}
     >
       {src ? (
-        <Image
+        <StoredImage
           src={src}
           alt={alt}
           fill
-          unoptimized
           priority={priority}
           className={[
             "object-contain",

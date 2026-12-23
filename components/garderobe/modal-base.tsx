@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 
-export type ModalPlacement = "centre" | "bottom" | "side";
+export type ModalPlacement = "centre" | "top" | "bottom" | "side";
 
 export type ModalBaseProps = {
   open: boolean;
@@ -26,12 +26,15 @@ export type ModalBaseProps = {
 
 const WRAPPER: Record<ModalPlacement, string> = {
   centre: "items-center justify-center px-s20",
+  // Search opens here, because the keyboard covers the lower half of a phone.
+  top: "items-start justify-center px-s14 pt-[max(14px,env(safe-area-inset-top))] md:pt-[15vh]",
   bottom: "items-end justify-center",
   side: "items-end justify-center md:items-stretch md:justify-end"
 };
 
 const PANEL: Record<ModalPlacement, string> = {
   centre: "animate-pop max-h-[calc(100dvh-40px)] rounded-modal",
+  top: "animate-pop max-h-[min(480px,70dvh)] rounded-modal",
   bottom: "slide-panel starting:translate-y-full max-h-[88dvh] rounded-t-sheet",
   side: [
     "slide-panel max-h-[88dvh] rounded-t-sheet starting:translate-y-full",

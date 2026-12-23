@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition, type PointerEvent } from "react";
-import Image from "next/image";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   CutoutTile,
@@ -10,10 +9,13 @@ import {
   PillButton,
   SegmentedChips,
   Select,
+  StoredImage,
   TextLink
 } from "@/components/garderobe";
 import { PageSection } from "@/components/garderobe/templates";
 import type { AvatarMeasurementSet } from "@/lib/domain/avatar/service";
+import type { OutfitItemRole } from "@/lib/domain/outfits";
+import { garmentRole } from "@/lib/domain/outfits/roles";
 import type { GarmentListItem } from "@/lib/domain/wardrobe/service";
 import {
   defaultAvatarTilePositions,
@@ -47,8 +49,8 @@ const slotLabels: Record<AvatarSlot, string> = {
 
 const slotDescriptions: Record<AvatarSlot, string> = {
   accessory: "Bags, jewellery, belts, hats and finishing pieces.",
-  top: "Shirts, knitwear, tees, blouses and jackets.",
-  pants: "Trousers, denim, skirts, shorts and dresses.",
+  top: "Shirts, knitwear, tees, blouses, jackets and dresses.",
+  pants: "Trousers, denim, skirts and shorts.",
   shoes: "Shoes, boots, sneakers, heels and sandals."
 };
 
@@ -328,12 +330,12 @@ export function AvatarStyler({
           >
             {avatarUrl ? (
               <>
-                <Image
+                <StoredImage
                   src={avatarUrl}
                   alt="the photo you are styling"
                   width={900}
                   height={1200}
-                  unoptimized
+                  sizes="(min-width: 1024px) 58vw, 100vw"
                   draggable={false}
                   className="absolute inset-0 size-full object-contain"
                 />
@@ -644,29 +646,21 @@ function groupGarmentsBySlot(garments: GarmentListItem[]) {
   return grouped;
 }
 
+/** A dress hangs from the shoulders, so it takes the place of a top. */
+const slotByRole: Record<OutfitItemRole, AvatarSlot | null> = {
+  top: "top",
+  dress: "top",
+  outerwear: "top",
+  bottom: "pants",
+  shoes: "shoes",
+  bag: "accessory",
+  accessory: "accessory",
+  jewellery: "accessory",
+  other: null
+};
+
 function inferAvatarSlot(garment: GarmentListItem): AvatarSlot | null {
-  const text = [garment.category, garment.subcategory, garment.title]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  if (/\b(shoe|shoes|sneaker|sneakers|boot|boots|heel|heels|sandal|sandals|loafer|loafers)\b/.test(text)) {
-    return "shoes";
-  }
-
-  if (/\b(pant|pants|jean|jeans|trouser|trousers|skirt|short|shorts|bottom|bottoms|denim|dress)\b/.test(text)) {
-    return "pants";
-  }
-
-  if (/\b(bag|bags|belt|belts|jewellery|jewelry|necklace|bracelet|earring|earrings|hat|scarf|sunglasses|accessory|accessories)\b/.test(text)) {
-    return "accessory";
-  }
-
-  if (/\b(top|tops|shirt|shirts|tee|t-shirt|tank|blouse|knit|knitwear|sweater|cardigan|jacket|blazer|coat|outerwear|hoodie|bodysuit|vest)\b/.test(text)) {
-    return "top";
-  }
-
-  return null;
+  return slotByRole[garmentRole(garment)];
 }
 
 function displayGarmentName(garment: GarmentListItem | null) {

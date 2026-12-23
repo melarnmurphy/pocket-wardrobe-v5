@@ -1,15 +1,19 @@
 import OpenAI from "openai";
 import { z } from "zod";
 
+/** The model is not told these limits, so long text is shortened rather than losing every garment. */
+const text = (max: number) => z.string().transform((value) => value.trim().slice(0, max));
+const requiredText = (max: number) => text(max).pipe(z.string().min(1));
+
 const openRouterGarmentSchema = z.object({
-  title: z.string().min(1).max(120),
-  category: z.string().min(1).max(80),
-  colour: z.string().min(1).max(80),
-  material: z.string().max(120),
-  style: z.string().max(120),
+  title: requiredText(120),
+  category: requiredText(80),
+  colour: requiredText(80),
+  material: text(120),
+  style: text(120),
   confidence: z.number().min(0).max(1),
-  role: z.string().max(40),
-  notes: z.string().max(240)
+  role: text(40),
+  notes: text(240)
 });
 
 const openRouterResponseSchema = z.object({
@@ -67,6 +71,8 @@ export async function analyzePhotoWithOpenRouter(params: {
     apiKey: params.apiKey,
     baseURL: OPENROUTER_URL,
     timeout: 25_000,
+    // A second retry would outlast the 60 seconds that the photo worker has.
+    maxRetries: 1,
     defaultHeaders: {
       "HTTP-Referer": "https://fashionapp5.vercel.app",
       "X-Title": "Garderobe"

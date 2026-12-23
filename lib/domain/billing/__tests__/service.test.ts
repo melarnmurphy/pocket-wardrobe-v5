@@ -162,3 +162,14 @@ describe("createBillingPortalSession", () => {
     expect(billingPortalSessionsCreate).not.toHaveBeenCalled();
   });
 });
+
+describe("deriveFeatureFlagsForPlan", () => {
+  it("includes receipt reading in every paid plan", async () => {
+    const { deriveFeatureFlagsForPlan } = await import("@/lib/domain/billing/service");
+    const included = (["free", "pro", "premium"] as const).map(
+      (plan) => deriveFeatureFlagsForPlan(plan).receipt_ocr_enabled
+    );
+
+    expect(included).toEqual([false, true, true]);
+  });
+});

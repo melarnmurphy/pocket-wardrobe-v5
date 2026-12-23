@@ -2,9 +2,10 @@ import { AuthenticationError } from "@/lib/auth";
 import { AuthorizationError, getRequiredAdminUser } from "@/lib/admin";
 import { getBillingStatus, getPremiumFeatureSummary } from "@/lib/domain/billing/service";
 import { AuthRequiredCard } from "@/components/auth-required-card";
-import { EmptyState, PageHeader, PillLink } from "@/components/garderobe";
+import { PageHeader } from "@/components/garderobe";
 import { PageFrame } from "@/components/garderobe/templates";
 import { PremiumUpsellCard } from "@/components/premium-upsell-card";
+import { NotAnAdmin } from "@/app/admin/not-an-admin";
 import { EntitlementAdminForm } from "@/app/admin/entitlements/entitlement-admin-form";
 import { PasswordAdminForm } from "@/app/admin/entitlements/password-admin-form";
 
@@ -42,20 +43,7 @@ export default async function AdminEntitlementsPage() {
     }
 
     if (error instanceof AuthorizationError) {
-      return (
-        <PageFrame>
-          <EmptyState
-            as="h1"
-            title="this page is for the garderobe team"
-            description="Your account does not have admin access. If it should, ask whoever looks after the admin list to add your email address."
-            action={
-              <PillLink href="/wardrobe" fullWidth={false}>
-                go to my wardrobe
-              </PillLink>
-            }
-          />
-        </PageFrame>
-      );
+      return <NotAnAdmin />;
     }
 
     throw error;

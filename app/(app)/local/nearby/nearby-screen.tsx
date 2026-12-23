@@ -19,6 +19,7 @@ import { CardGrid, MapListPage } from "@/components/garderobe/templates";
 import type { NearbyResult } from "@/lib/backend/schemas";
 import { showAppToast } from "@/lib/ui/app-toast";
 import { updateRadiusAction } from "../actions";
+import { ResaleTabs } from "../resale-tabs";
 import { FilterPanel } from "./filter-panel";
 import {
   LOOK_LIMIT,
@@ -95,32 +96,38 @@ export function NearbyScreen({ result, filters }: { result: NearbyResult; filter
     <>
       <MapListPage
         header={
-          <PageHeader
-            title="nearby"
-            summary={`${pieces(everywhere)} within ${radiusKm} km of ${place}. You meet the seller and pay in person.`}
-            actions={
-              <>
-                <PillLink href="/local/mine" size="compact" variant="secondary" fullWidth={false}>
-                  my listings
-                </PillLink>
-                <PillLink href="/wardrobe" size="compact" variant="secondary" fullWidth={false}>
+          <>
+            <ResaleTabs />
+            <PageHeader
+              title="nearby"
+              summary={
+                <>
+                  {pieces(everywhere)} within {radiusKm} km of {place}.
+                  <span className="max-md:hidden"> You meet the seller and pay in person.</span>
+                </>
+              }
+              actions={
+                <PillLink href="/wardrobe" size="compact" variant="secondary" fullWidth={false} className="max-md:hidden">
                   sell a piece
                 </PillLink>
-              </>
-            }
-          />
+              }
+            />
+          </>
         }
-        filters={
+        filters={(viewSwitch) => (
           <div className="flex flex-col gap-s14">
             <FilterBar
               label="filter nearby pieces"
               result={searching ? "looking" : total > listings.length ? `showing ${listings.length} of ${total}` : pieces(total)}
               reset={
-                applied.length && total ? (
-                  <Chip type="button" variant="add" onClick={() => apply(withoutNarrowing)}>
-                    clear filters
-                  </Chip>
-                ) : undefined
+                <div className="flex items-center gap-s8">
+                  {applied.length && total ? (
+                    <Chip type="button" variant="add" onClick={() => apply(withoutNarrowing)}>
+                      clear
+                    </Chip>
+                  ) : null}
+                  {viewSwitch}
+                </div>
               }
             >
               <SegmentedChips
@@ -155,7 +162,7 @@ export function NearbyScreen({ result, filters }: { result: NearbyResult; filter
               />
             </div>
           </div>
-        }
+        )}
         map={
           centre ? <SuburbMap pins={suburbs} centre={centre} selected={chosenPin?.name ?? null} onSelect={chooseSuburb} /> : null
         }
@@ -194,13 +201,14 @@ export function NearbyScreen({ result, filters }: { result: NearbyResult; filter
           ) : (
             <>
               <div className="flex flex-col gap-s14 pb-s20">
-                <h2 className="text-section text-ink">
+                {/* On a phone the pressed chip already says this. */}
+                <h2 className="text-section text-ink max-md:sr-only">
                   {suburb ? `in ${suburb.toLowerCase()}` : "all suburbs"}
                 </h2>
                 {suburbs.length > 1 || suburb ? (
                   <div role="group" aria-label="choose a suburb"
-                    // One line that scrolls on a phone, so that the pieces stay near the top.
-                    className="flex gap-s8 max-lg:-mx-s20 max-lg:overflow-x-auto max-lg:px-s20 max-lg:py-s4 lg:flex-wrap">
+                    className="flex scroll-row gap-s8 md:flex-wrap"
+                  >
                     <Chip type="button" className="shrink-0" pressed={suburb === null} onClick={() => chooseSuburb(null)}>
                       all {everywhere}
                     </Chip>
@@ -245,7 +253,7 @@ export function NearbyScreen({ result, filters }: { result: NearbyResult; filter
                     condition={listing.condition}
                     wearCount={listing.wear_count}
                     centrePhoto={["shoes", "bags"].includes(listing.category)}
-                    priority={index < 3}
+                    priority={index < 2}
                   />
                 ))}
               </CardGrid>

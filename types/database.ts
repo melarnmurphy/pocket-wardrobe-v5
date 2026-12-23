@@ -862,9 +862,42 @@ export type Database = {
         }
         Relationships: []
       }
+      listing_report_decisions: {
+        Row: {
+          decided_at: string
+          decided_by: string | null
+          id: string
+          listing_id: string
+          outcome: string
+        }
+        Insert: {
+          decided_at?: string
+          decided_by?: string | null
+          id?: string
+          listing_id: string
+          outcome: string
+        }
+        Update: {
+          decided_at?: string
+          decided_by?: string | null
+          id?: string
+          listing_id?: string
+          outcome?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_report_decisions_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "local_listings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       listing_reports: {
         Row: {
           created_at: string
+          decision_id: string | null
           id: string
           listing_id: string
           reason: string
@@ -872,6 +905,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          decision_id?: string | null
           id?: string
           listing_id: string
           reason: string
@@ -879,12 +913,20 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          decision_id?: string | null
           id?: string
           listing_id?: string
           reason?: string
           reporter_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "listing_reports_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "listing_report_decisions"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "listing_reports_listing_id_fkey"
             columns: ["listing_id"]
@@ -2231,11 +2273,16 @@ export type Database = {
           user_id: string
         }[]
       }
+      decide_listing_report: {
+        Args: { p_decided_by: string; p_outcome: string; p_report_id: string }
+        Returns: string
+      }
       get_listing_private_details: {
         Args: { p_listing_ids: string[] }
         Returns: {
           agreed_price_cents: number | null
           listing_id: string
+          removed_after_report: boolean
           sold_for_cents: number | null
           wear_count_at_listing: number | null
         }[]
@@ -2258,6 +2305,10 @@ export type Database = {
         Returns: undefined
       }
       is_global_rule: { Args: { rule_scope: string }; Returns: boolean }
+      list_listing_reports: {
+        Args: { p_closed?: boolean; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
       list_my_listings: {
         Args: { p_limit?: number; p_offset?: number; p_statuses?: string[] | null }
         Returns: Json

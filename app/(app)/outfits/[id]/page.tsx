@@ -1,12 +1,12 @@
 import { pieceName } from "@/lib/domain/wardrobe/insights";
-import Image from "next/image";
+import { startingPlacement } from "@/lib/domain/outfits/placement";
 import { notFound } from "next/navigation";
 import { getOutfitById } from "@/lib/domain/outfits/service";
 import { listWearEventsForOutfit } from "@/lib/domain/wear-events/service";
 import { listWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { AuthenticationError } from "@/lib/auth";
 import { AuthRequiredCard } from "@/components/auth-required-card";
-import { BackLink, CutoutTile, HairlineListRow, LookCanvas, Tag } from "@/components/garderobe";
+import { BackLink, CutoutTile, HairlineListRow, LookCanvas, StoredImage, Tag } from "@/components/garderobe";
 import { DetailPage, PageSection } from "@/components/garderobe/templates";
 import { MARKET_TIME_ZONE } from "@/lib/domain/market-time";
 import { formatDressCode } from "@/lib/domain/outfits/planner-occasion";
@@ -34,16 +34,19 @@ export default async function LookDetailPage({ params }: { params: Promise<{ id:
       previewByGarmentId.set(garment.id as string, garment.preview_url);
     }
 
-    const pieces = outfit.items.map((item, index) => ({
-      garmentId: item.garment_id,
-      category: item.garment.category,
-      previewUrl: previewByGarmentId.get(item.garment_id) ?? null,
-      x: item.placement_x ?? 0.2 + (index % 3) * 0.3,
-      y: item.placement_y ?? 0.2 + Math.floor(index / 3) * 0.3,
-      z: item.placement_z ?? index,
-      scale: item.placement_scale ?? 1,
-      rotation: item.placement_rotation ?? 0
-    }));
+    const pieces = outfit.items.map((item, index) => {
+      const start = startingPlacement(index, outfit.items.length);
+      return {
+        garmentId: item.garment_id,
+        category: item.garment.category,
+        previewUrl: previewByGarmentId.get(item.garment_id) ?? null,
+        x: item.placement_x ?? start.x,
+        y: item.placement_y ?? start.y,
+        z: item.placement_z ?? index,
+        scale: item.placement_scale ?? 1,
+        rotation: item.placement_rotation ?? 0
+      };
+    });
     const { firedRules, insights } = readOutfitExplanation(outfit.explanation_json);
     const provenance = outfit.explanation_json?.provenance as Record<string, unknown> | null | undefined;
     const sourcePath =
@@ -79,12 +82,12 @@ export default async function LookDetailPage({ params }: { params: Promise<{ id:
         media={
           sourceImageUrl ? (
             <figure>
-              <Image
+              <StoredImage
                 src={sourceImageUrl}
                 alt={`the photo ${name} came from`}
                 width={1200}
                 height={900}
-                unoptimized
+                sizes="(min-width: 768px) 58vw, 100vw"
                 priority
                 className="max-h-[620px] w-full rounded-tile bg-paper object-contain"
               />

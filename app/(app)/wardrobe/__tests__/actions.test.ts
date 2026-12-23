@@ -584,8 +584,7 @@ describe("createReceiptDraftAction OCR gating", () => {
     vi.doMock("@/lib/domain/entitlements/service", () => ({
       assertPaidPlanAccess: vi.fn(),
       canUseFeatureLabels: vi.fn(async () => false),
-      getUserEntitlements: vi.fn(async () => ({})),
-      hasPaidPlan: vi.fn(() => false),
+      canUseReceiptOcr: vi.fn(async () => false),
       FeatureAccessError: class FeatureAccessError extends Error {}
     }));
     const restoreIngestionMocks = await stubIngestionService();
@@ -608,8 +607,7 @@ describe("createReceiptDraftAction OCR gating", () => {
     vi.doMock("@/lib/domain/entitlements/service", () => ({
       assertPaidPlanAccess: vi.fn(),
       canUseFeatureLabels: vi.fn(async () => false),
-      getUserEntitlements: vi.fn(async () => ({})),
-      hasPaidPlan: vi.fn(() => true),
+      canUseReceiptOcr: vi.fn(async () => true),
       FeatureAccessError: class FeatureAccessError extends Error {}
     }));
     const restoreIngestionMocks = await stubIngestionService();

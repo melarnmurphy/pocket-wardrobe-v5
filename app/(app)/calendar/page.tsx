@@ -19,24 +19,9 @@ export default async function CalendarPage() {
       listWearEventsByDate()
     ]);
 
-    const previewByGarmentId = new Map<string, string | null>();
-    for (const g of garments) previewByGarmentId.set(g.id as string, g.preview_url);
-
-    const enriched = outfits.map((o) => ({
-      ...o,
-      items: o.items.map((it) => ({
-        ...it,
-        garment: {
-          ...it.garment,
-          preview_url:
-            previewByGarmentId.get(it.garment.id) ?? it.garment.preview_url ?? null
-        }
-      }))
-    }));
-
     return (
       <PageFrame>
-        <OutfitCalendar outfits={enriched} todayKey={marketTime(new Date()).dateIso} wearsByDate={wearsByDate} />
+        <OutfitCalendar outfits={outfits} todayKey={marketTime(new Date()).dateIso} wearsByDate={wearsByDate} />
       </PageFrame>
     );
   } catch (error) {

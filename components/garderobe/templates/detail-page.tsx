@@ -27,7 +27,7 @@ export function DetailPage({ back, media, summary, actions, children, as }: Deta
           <div className="contents md:sticky md:top-s32 md:flex md:flex-col md:gap-s20">
             <div className="flex min-w-0 flex-col gap-s20">{summary}</div>
             {actions ? (
-              <div className="sticky bottom-0 z-10 -mx-s20 flex gap-s8 border-t border-line-section bg-paper-warm px-s20 pb-[max(14px,env(safe-area-inset-bottom))] pt-s14 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+              <div className="dock z-10 -mx-s20 flex gap-s8 border-t border-line-section bg-paper-warm px-s20 pt-s14 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 {actions}
               </div>
             ) : null}

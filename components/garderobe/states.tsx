@@ -17,9 +17,9 @@ type StatePanelProps = {
 
 function StatePanel({ title, description, action, picture, footnote, as: Heading = "h2", role }: StatePanelProps) {
   return (
-    <section role={role} className="max-w-xl py-s46">
+    <section role={role} className="max-w-xl py-s32 md:py-s46">
       {picture ? <div className="pb-s32">{picture}</div> : null}
-      <Heading className="text-title text-balance text-ink">{title}</Heading>
+      <Heading className="text-section text-balance text-ink md:text-title">{title}</Heading>
       {description ? <div className="pt-s14 text-body text-slate">{description}</div> : null}
       {action ? <div className="flex flex-wrap items-center gap-s8 pt-s32">{action}</div> : null}
       {footnote ? <p className="pt-s20 text-meta text-ink-meta">{footnote}</p> : null}

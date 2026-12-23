@@ -43,7 +43,7 @@ describe("notifications", () => {
     await waitFor(() => expect(screen.getAllByText("1")).toHaveLength(2));
     expect(listNotificationsAction).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getAllByLabelText("notifications")[0]);
+    fireEvent.click(screen.getAllByLabelText("notifications, 1 unread")[0]);
     fireEvent.click(screen.getByText("mark all read"));
     await waitFor(() => expect(screen.queryByText("1")).not.toBeInTheDocument());
   });

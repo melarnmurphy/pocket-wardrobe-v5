@@ -43,6 +43,7 @@ class PrivateDetails:
     agreed_price: Money | None = None
     sold_for: Money | None = None
     wear_count: int | None = None
+    removed_after_report: bool = False
 
 
 @dataclass(frozen=True, slots=True)

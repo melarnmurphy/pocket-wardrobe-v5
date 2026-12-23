@@ -952,12 +952,26 @@ create table if not exists public.under_18_findings (
   primary key (user_id, mode)
 );
 
+-- What an administrator decided about the reports on a listing. "Taken down"
+-- leaves the listing 'withdrawn' and stops its garment being listed again. See
+-- migration 20261223093000, whose functions only the service role may call.
+create table if not exists public.listing_report_decisions (
+  id uuid primary key default gen_random_uuid(),
+  listing_id uuid not null references public.local_listings(id) on delete cascade,
+  outcome text not null check (outcome in ('taken down', 'no action')),
+  -- Null only once that administrator's account has been deleted.
+  decided_by uuid references auth.users(id) on delete set null,
+  decided_at timestamptz not null default now()
+);
+
 create table if not exists public.listing_reports (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid not null references public.local_listings(id) on delete cascade,
   reporter_id uuid not null references auth.users(id) on delete cascade,
   reason text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- A report is open until a decision covers it.
+  decision_id uuid references public.listing_report_decisions(id) on delete set null
 );
 
 -- =============================================================================
@@ -1102,6 +1116,16 @@ execute function public.set_updated_at();
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 
+-- Taken before any listing lock, and never while holding one.
+create or replace function private.lock_piece(p_piece_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  select pg_advisory_xact_lock(hashtextextended('piece ' || p_piece_id::text, 0));
+$$;
+
 create or replace function private.check_local_listing()
 returns trigger
 language plpgsql
@@ -1118,6 +1142,20 @@ begin
       where g.id = new.piece_id and g.user_id = new.seller_id
     ) then
       raise exception 'forbidden';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT' and new.piece_id is not null then
+    -- decide_listing_report() takes the same lock, so a new listing cannot slip
+    -- past a removal that is under way.
+    perform private.lock_piece(new.piece_id);
+    if exists (
+      select 1
+      from public.listing_report_decisions d
+      join public.local_listings l on l.id = d.listing_id
+      where l.piece_id = new.piece_id and d.outcome = 'taken down'
+    ) then
+      raise exception 'forbidden' using detail = 'removed_after_report';
     end if;
   end if;
 
@@ -1152,7 +1190,7 @@ begin
 end;
 $$;
 
-revoke all on function private.check_local_listing() from public, anon, authenticated;
+revoke all on function private.lock_piece(uuid), private.check_local_listing() from public, anon, authenticated;
 
 drop trigger if exists trg_local_listings_check on public.local_listings;
 create trigger trg_local_listings_check
@@ -1224,6 +1262,7 @@ alter table public.messages enable row level security;
 alter table public.handovers enable row level security;
 alter table public.user_blocks enable row level security;
 alter table public.listing_reports enable row level security;
+alter table public.listing_report_decisions enable row level security;
 alter table public.app_notifications enable row level security;
 
 alter table public.colours enable row level security;
@@ -1820,6 +1859,16 @@ for insert with check (auth.uid() = reporter_id);
 
 create policy listing_reports_select_own on public.listing_reports
 for select using (auth.uid() = reporter_id);
+
+-- Column privileges keep decision_id out of reach, so a person can neither
+-- close their own report nor learn what was decided. The date is set here too.
+revoke all on table public.listing_reports from public, anon, authenticated;
+grant select (id, listing_id, reporter_id, reason, created_at)
+  on public.listing_reports to authenticated;
+grant insert (listing_id, reporter_id, reason) on public.listing_reports to authenticated;
+
+-- No policy, so nobody but the service role can read who decided what.
+revoke all on table public.listing_report_decisions from public, anon, authenticated;
 
 create policy app_notifications_select_own on public.app_notifications
 for select using (auth.uid() = user_id);

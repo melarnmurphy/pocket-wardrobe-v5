@@ -88,7 +88,7 @@ export function cosineSimilarity(left: EmbeddingVector, right: EmbeddingVector):
 
 async function embedTexts(inputs: string[]): Promise<EmbeddingVector[]> {
   const env = getServerEnv();
-  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, timeout: 8_000, maxRetries: 0 });
   const response = await client.embeddings.create({
     model: "text-embedding-3-small",
     input: inputs

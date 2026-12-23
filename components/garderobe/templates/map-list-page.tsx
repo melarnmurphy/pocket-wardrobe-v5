@@ -6,7 +6,8 @@ import { PageFrame, type TemplateElement } from "./frame";
 
 export type MapListPageProps = {
   header: ReactNode;
-  filters?: ReactNode;
+  /** On a phone it is handed the switch between list and map, to put beside the result count. */
+  filters?: (viewSwitch: ReactNode) => ReactNode;
   /** The map, which should fill its box. This template adds no map library. */
   map: ReactNode;
   /** Names the map, such as "map of pieces by suburb". */
@@ -44,13 +45,16 @@ export function MapListPage({
 }: MapListPageProps) {
   const [view, setView] = useState<View>("list");
 
+  const viewSwitch = (
+    <div className="lg:hidden">
+      <SegmentedChips legend="show as" hideLegend value={view} onChange={setView} options={VIEWS} />
+    </div>
+  );
+
   return (
     <PageFrame as={as}>
       {header}
-      {filters ? <div className="pt-s20 md:pt-s32">{filters}</div> : null}
-      <div className="pt-s14 lg:hidden">
-        <SegmentedChips legend="show as" hideLegend value={view} onChange={setView} options={VIEWS} />
-      </div>
+      <div className={filters ? "pt-s20 md:pt-s32" : "pt-s14 lg:hidden"}>{filters ? filters(viewSwitch) : viewSwitch}</div>
       <div className="grid gap-s20 pt-s20 md:gap-s32 md:pt-s32 lg:grid-cols-12">
         <div className={`min-w-0 lg:order-last lg:col-span-4 ${view === "list" ? "max-lg:hidden" : ""}`}>
           <a

@@ -36,7 +36,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       signedOutTitle: "sign in to see this piece",
       what: "this listing",
       goneTitle: "this listing has gone",
-      goneDescription: "It has sold, or the seller has taken it down. There may be something like it close by."
+      goneDescription: "It has sold, or it has been taken down. There may be something like it close by."
     });
   }
 }

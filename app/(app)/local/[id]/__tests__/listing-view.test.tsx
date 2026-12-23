@@ -141,4 +141,10 @@ describe("ListingView for the owner", () => {
     show({ is_mine: true, listing: { status: "withdrawn", piece_id: null } });
     expect(screen.queryByRole("link", { name: "list it again" })).not.toBeInTheDocument();
   });
+
+  it("says plainly that a report took it down, and does not offer to list it again", () => {
+    show({ is_mine: true, removed_after_report: true, listing: { status: "withdrawn" } });
+    expect(screen.getByText(/took this listing down after a report/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "list it again" })).not.toBeInTheDocument();
+  });
 });

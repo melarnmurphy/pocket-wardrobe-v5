@@ -653,7 +653,7 @@
 .cpwLabel {
   font-family: var(--font-body), Karla, sans-serif;
   font-weight: 600;
-  font-size: 8.5px;
+  font-size: 10.5px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--stone);
@@ -901,7 +901,7 @@
   border-radius: 100px;
   padding: 6px 10px;
   font-weight: 600;
-  font-size: 8px;
+  font-size: 10.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--blush-ink);
@@ -1072,7 +1072,7 @@
 .authSectionLabel strong { font: 600 10.5px/1 var(--font-body),Karla,sans-serif; letter-spacing: .18em; text-transform: uppercase; }
 .authForm, .authResetForm, .authMagicForm { max-width: 520px; }
 .authField { display: block; padding-top: 26px; }
-.authField > span { display: block; color: #6b6459; font: 600 10px/1 var(--font-body),Karla,sans-serif; letter-spacing: .16em; text-transform: uppercase; }
+.authField > span { display: block; color: #6b6459; font: 600 10.5px/1 var(--font-body),Karla,sans-serif; letter-spacing: .16em; text-transform: uppercase; }
 .authField input { width: 100%; margin-top: 10px; padding: 12px 2px; border: 0; border-bottom: 1.5px solid rgba(30,26,23,.35); border-radius: 0; outline: none; background: transparent; color: #1e1a17; font: 400 19px/1.4 var(--font-body),Karla,sans-serif; }
 .authField input:focus { border-bottom-color: #1f6b3f; }
 .authTwoUp { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
@@ -1097,14 +1097,116 @@
 @keyframes gLift { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
 @media (max-width: 900px) {
   .authPage { display: block; }
-  .authCover { height: 46vh; }
-  .authCoverInner { height: 46vh; }
-  .authFigure { height: 93%; }
+  .authPage { min-height: calc(100dvh - 58px); }
+  /* The cover is a band on a phone, so that the form and its button fit on the first screen. */
+  .authCover, .authCoverInner { height: clamp(120px, 20dvh, 190px); }
+  .authFigure { top: 0; height: 100%; object-fit: cover; object-position: 50% 14%; }
+  .authColumn { padding-bottom: 32px; }
+  .authNav a { display: flex; min-height: 44px; align-items: center; }
+  .authTabs { padding-top: 14px; }
+  .authTab, .authTabActive { padding-top: 10px; }
+  .authSectionLabel { padding-top: 26px; }
+  .authForgot { display: inline-flex; min-height: 44px; align-items: center; }
   .authFullLegal { min-height: 58px; padding-inline: 20px; }
   .authLegalLinks { display: none; }
-  .authColumn { padding-top: 26px; }
+  .authColumn { padding-top: 8px; }
   .authTwoUp { grid-template-columns: 1fr; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .authMasthead, .authFigure { animation: none; }
+}
+
+/* A phone gets the name and the two buttons on one line, with the links on a line of their own. */
+@media (max-width: 640px) {
+  .nav,
+  .contentsNav {
+    flex-wrap: wrap;
+    gap: 0 16px;
+    padding-block: 8px;
+  }
+
+  .navLinks,
+  .contentsLinks {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+    letter-spacing: 0.12em;
+  }
+
+  .navLinks a,
+  .contentsLinks a,
+  .navWord,
+  .signIn,
+  .contentsSignIn,
+  .start,
+  .contentsStart {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .navActive {
+    padding-bottom: 0;
+    border-bottom: 0;
+    text-decoration: underline !important;
+    text-underline-offset: 6px;
+  }
+
+  /* The cover above has the same links. */
+  .contents .contentsNav {
+    display: none;
+  }
+
+  .contentsMast {
+    padding-top: 28px;
+  }
+
+  .rows {
+    padding-top: 8px;
+  }
+
+  .row {
+    padding: 16px 0;
+  }
+
+  .well {
+    min-height: 0;
+  }
+
+  .figure {
+    height: 44svh;
+    margin-top: 40px;
+  }
+
+  .stepRow {
+    display: none;
+  }
+
+  .block {
+    padding-bottom: 32px;
+  }
+
+  .ctas > a {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+
+  .step {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 16px 12px;
+    min-height: 0;
+    padding: 28px 0;
+  }
+
+  .inner > .step:first-of-type {
+    margin-top: 28px;
+  }
+
+  .stepNum {
+    font-size: 26px;
+  }
+
+  .stepVisual {
+    height: auto;
+  }
 }

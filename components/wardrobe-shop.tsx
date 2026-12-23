@@ -95,14 +95,20 @@ export function WardrobeShop({ garments, collections, canUseFeatureLabels, ...ac
         title="wardrobe"
         summary={summary}
         actions={
-          <Field
-            label="search pieces"
-            type="search"
-            value={view.filters.query}
-            onChange={(event) => view.setFilter("query", event.target.value)}
-            placeholder={`Search ${garments.length} pieces`}
-            className="w-[calc(100vw-40px)] md:w-72"
-          />
+          <div className="flex w-[calc(100vw-40px)] items-end gap-s8 md:w-72">
+            <Field
+              label="search pieces"
+              type="search"
+              value={view.filters.query}
+              onChange={(event) => view.setFilter("query", event.target.value)}
+              placeholder={`Search ${garments.length} pieces`}
+              className="min-w-0 flex-1"
+            />
+            {/* The sidebar has this button on a wide screen. */}
+            <PillLink href="/wardrobe?create=1" size="compact" fullWidth={false} className="md:hidden">
+              add
+            </PillLink>
+          </div>
         }
       />
 
@@ -138,12 +144,14 @@ export function WardrobeShop({ garments, collections, canUseFeatureLabels, ...ac
         />
       ) : (
         <ul className="grid grid-cols-2 gap-x-s14 gap-y-s32 pt-s20 sm:grid-cols-3 md:gap-x-s20 md:pt-s32 lg:grid-cols-4 xl:grid-cols-6">
-          {view.shown.map((garment) => {
+          {view.shown.map((garment, index) => {
             const id = garment.id as string;
             return (
               <li key={id} className="min-w-0">
                 <GarmentCard
                   garment={garment}
+                  // Two pieces make the first row on a phone.
+                  priority={index < 2}
                   actions={{
                     deleteAction: actions.deleteGarmentAction,
                     archiveAction: actions.archiveGarmentAction,

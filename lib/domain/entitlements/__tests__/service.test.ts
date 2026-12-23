@@ -65,6 +65,39 @@ describe("getUserEntitlements", () => {
   });
 });
 
+describe("canUseReceiptOcr", () => {
+  const row = {
+    user_id: "11111111-1111-4111-8111-111111111111",
+    feature_labels_enabled: false,
+    receipt_ocr_enabled: false,
+    product_url_ingestion_enabled: false,
+    outfit_decomposition_enabled: false,
+    billing_provider: null,
+    billing_customer_id: null,
+    billing_subscription_id: null,
+    billing_status: null,
+    created_at: "2026-03-25T00:00:00.000Z",
+    updated_at: "2026-03-25T00:00:00.000Z"
+  };
+
+  beforeEach(() => {
+    eq.mockReturnValue({ maybeSingle });
+    select.mockReturnValue({ eq });
+    from.mockReturnValue({ select });
+  });
+
+  it.each([
+    ["pro", true],
+    ["premium", true],
+    ["free", false]
+  ])("answers for a %s row whose stored flag is false", async (plan_tier, expected) => {
+    maybeSingle.mockResolvedValue({ data: { ...row, plan_tier }, error: null });
+    const { canUseReceiptOcr } = await import("@/lib/domain/entitlements/service");
+
+    expect(await canUseReceiptOcr()).toBe(expected);
+  });
+});
+
 describe("isBillingLapsed", () => {
   it("is false for an active subscription", async () => {
     const { isBillingLapsed } = await import("@/lib/domain/entitlements/service");
