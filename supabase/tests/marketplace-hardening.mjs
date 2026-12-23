@@ -1,5 +1,6 @@
-// Tests for 20261223090000_marketplace_hardening.sql and
-// 20261223091000_garment_stats_and_duplicates.sql.
+// Tests for 20261223090000_marketplace_hardening.sql,
+// 20261223091000_garment_stats_and_duplicates.sql and
+// 20261223093000_listing_report_decisions.sql.
 //
 // They use the real API, storage and realtime services of a LOCAL Supabase
 // stack, signed in as four separate users. The file name has no ".test." in it
@@ -1212,6 +1213,175 @@ describe("wear events", () => {
     assert.deepEqual([await stats(from), await stats(to)], [[0, null, 100], [2, "2026-02-01", 45]]);
     await ok(buyer.client.from("wear_events").delete().eq("garment_id", to));
     assert.deepEqual(await stats(to), [0, null, 90]);
+  });
+});
+
+describe("reports", () => {
+  const sendReport = (user, listingId, reason = "spam") =>
+    ok(user.client.from("listing_reports").insert({ listing_id: listingId, reporter_id: user.id, reason }));
+  const newestReport = async (listingId) =>
+    (await ok(admin.from("listing_reports").select("id").eq("listing_id", listingId).order("created_at", { ascending: false }).limit(1).single())).id;
+  const decide = (reportId, outcome, by = rival) =>
+    admin.rpc("decide_listing_report", { p_report_id: reportId, p_outcome: outcome, p_decided_by: by.id });
+  const decisions = (listingId) => ok(admin.from("listing_report_decisions").select("*").eq("listing_id", listingId));
+  const casesFor = async (listingId, closed = false) =>
+    (await ok(admin.rpc("list_listing_reports", { p_closed: closed, p_limit: 100 }))).cases.filter((item) => item.listing_id === listingId);
+  const removedFor = async (user, listingId) =>
+    (await ok(rpc(user, "get_listing_private_details", { p_listing_ids: [listingId] })))[0]?.removed_after_report;
+
+  test("nobody but the service role can list, decide or read a decision", async () => {
+    const { id } = await makeListing();
+    await sendReport(buyer, id);
+    const report = await newestReport(id);
+    for (const client of [seller.client, buyer.client, stranger.client, anon]) {
+      await denied(client.rpc("list_listing_reports", {}));
+      await denied(client.rpc("decide_listing_report", { p_report_id: report, p_outcome: "taken down", p_decided_by: rival.id }));
+      await denied(client.from("listing_report_decisions").select("id"));
+    }
+    assert.equal((await listingState(id)).status, "live");
+    assert.deepEqual(await decisions(id), []);
+  });
+
+  test("a report is written only as yourself, and its decision is out of reach", async () => {
+    const { id } = await makeListing();
+    await sendReport(buyer, id);
+    const table = () => buyer.client.from("listing_reports");
+    const row = { listing_id: id, reporter_id: buyer.id, reason: "spam" };
+    await denied(table().insert({ ...row, reporter_id: rival.id }));
+    await denied(table().insert({ ...row, created_at: "2099-01-01T00:00:00Z" }));
+    await denied(table().insert({ ...row, decision_id: randomUUID() }));
+    await denied(table().select("decision_id"));
+    await denied(table().update({ reason: "x" }).eq("listing_id", id));
+    assert.equal((await ok(table().select("id,reason").eq("listing_id", id))).length, 1);
+    assert.deepEqual(await ok(seller.client.from("listing_reports").select("id").eq("listing_id", id)), []);
+  });
+
+  test("a case counts separate people and names the seller", async () => {
+    const { id } = await makeListing(seller, { title: `Reported ${RUN}` });
+    await sendReport(buyer, id, "spam");
+    await sendReport(buyer, id, "spam: again");
+    await sendReport(rival, id, "Not theirs");
+    const [item] = await casesFor(id);
+    assert.deepEqual(
+      [item.title, item.seller_name, item.people, item.report_count, item.reports.length, item.removed],
+      [`Reported ${RUN}`, "seller", 2, 3, 3, false]
+    );
+    assert.deepEqual([item.newest_report_id, item.reports[0].reason], [await newestReport(id), "Not theirs"]);
+    assert.ok(!JSON.stringify(item).includes(buyer.id));
+  });
+
+  test("taking a held listing down ends its chats and handover, and records the decision once", async () => {
+    const { listing, thread, handover } = await agreedHandover();
+    const waiting = await makeListing();
+    const waitingThread = await startThread(rival, waiting.id);
+    await ok(seller.client.from("garments").update({ availability: "listed for sale" }).eq("id", listing.pieceId));
+    await sendReport(buyer, listing.id);
+    const report = await newestReport(listing.id);
+
+    const outcomes = await Promise.all([decide(report, "taken down"), decide(report, "taken down", stranger)]);
+    assert.deepEqual(outcomes.map((result) => result.data), ["taken down", "taken down"]);
+    assert.equal(await ok(decide(report, "no action")), "taken down");
+
+    const row = await listingState(listing.id);
+    assert.deepEqual([row.status, row.reserved_for_thread_id, row.agreed_price_cents], ["withdrawn", null, null]);
+    assert.equal(await threadState(thread), "declined");
+    assert.equal((await handoverState(handover)).state, "cancelled");
+    const garment = await ok(admin.from("garments").select("availability").eq("id", listing.pieceId).single());
+    assert.equal(garment.availability, "wearable");
+    assert.deepEqual([(await listingState(waiting.id)).status, await threadState(waitingThread)], ["live", "open"]);
+
+    const [decision, ...others] = await decisions(listing.id);
+    assert.deepEqual(others, []);
+    assert.equal(decision.outcome, "taken down");
+    assert.ok([rival.id, stranger.id].includes(decision.decided_by));
+    assert.ok(decision.decided_at);
+    assert.deepEqual(await casesFor(listing.id), []);
+    assert.equal((await casesFor(listing.id, true))[0].outcome, "taken down");
+
+    // The buyer's chat says no more than it does after a withdrawal.
+    const messages = await ok(buyer.client.from("messages").select("body").eq("thread_id", thread));
+    assert.ok(messages.some((message) => message.body === "This listing has been withdrawn."));
+    assert.ok(!messages.some((message) => /report/i.test(message.body)));
+  });
+
+  test("a listing that was taken down leaves nearby, cannot be bought and cannot return", async () => {
+    const { id, pieceId } = await makeListing(seller, { title: `Gone ${RUN}` });
+    const thread = await startThread(rival, id);
+    await sendReport(buyer, id);
+    await ok(decide(await newestReport(id), "taken down"));
+
+    const { listings } = await nearby(buyer, { sort_key: "newest", page_limit: 200 });
+    assert.ok(!listings.some((item) => item.id === id));
+    await refuses(rpc(buyer, "start_thread", { p_listing_id: id, p_message: "hi" }), "conflict");
+    await refuses(rpc(rival, "make_offer", { p_thread_id: thread, p_offer_cents: 100, p_body: null }), "conflict");
+
+    for (const status of ["live", "draft"]) {
+      const { error } = await seller.client.from("local_listings").insert(listingRow(seller, pieceId, { status }));
+      assert.deepEqual([error?.message, error?.details], ["forbidden", "removed_after_report"]);
+    }
+    await denied(seller.client.from("local_listings").update({ status: "live" }).eq("id", id));
+    await ok(rpc(seller, "withdraw_local_listing", { p_listing_id: id }));
+
+    assert.deepEqual([await removedFor(seller, id), await removedFor(rival, id)], [true, false]);
+    const mine = await ok(rpc(seller, "list_my_listings", { p_statuses: ["withdrawn"], p_limit: 200 }));
+    assert.equal(mine.listings.find((item) => item.id === id).removed_after_report, true);
+  });
+
+  test("a piece that was withdrawn and listed again goes too", async () => {
+    const first = await makeListing();
+    await sendReport(buyer, first.id);
+    await ok(rpc(seller, "withdraw_local_listing", { p_listing_id: first.id }));
+    const again = listingRow(seller, first.pieceId);
+    const second = (await ok(seller.client.from("local_listings").insert(again).select("id").single())).id;
+    await ok(decide(await newestReport(first.id), "taken down"));
+    assert.equal((await listingState(second)).status, "withdrawn");
+    assert.deepEqual([await removedFor(seller, first.id), await removedFor(seller, second)], [true, true]);
+  });
+
+  test("listing again at the same moment as the removal never leaves one on sale", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { id, pieceId } = await makeListing();
+      await sendReport(buyer, id);
+      const report = await newestReport(id);
+      await ok(rpc(seller, "withdraw_local_listing", { p_listing_id: id }));
+      const [decision] = await Promise.all([
+        decide(report, "taken down"),
+        ...Array.from({ length: 4 }, () => seller.client.from("local_listings").insert(listingRow(seller, pieceId)))
+      ]);
+      assert.equal(decision.data, "taken down");
+      assert.deepEqual(await ok(admin.from("local_listings").select("id").eq("piece_id", pieceId).eq("status", "live")), []);
+    }
+  });
+
+  test("closing with no action leaves the listing up, and a later report stays open", async () => {
+    const { id } = await makeListing();
+    await sendReport(buyer, id);
+    const seen = await newestReport(id);
+    await sendReport(rival, id, "fake or misleading");
+    assert.equal(await ok(decide(seen, "no action")), "no action");
+    assert.equal(await ok(decide(seen, "taken down")), "no action");
+    assert.equal((await listingState(id)).status, "live");
+    assert.equal(await removedFor(seller, id), false);
+    const [open] = await casesFor(id);
+    assert.deepEqual([open.people, open.reports[0].reason], [1, "fake or misleading"]);
+
+    await ok(decide(open.newest_report_id, "taken down"));
+    assert.equal((await listingState(id)).status, "withdrawn");
+    assert.equal((await casesFor(id, true)).length, 2);
+  });
+
+  test("a finished sale stands, and a decision needs real details", async () => {
+    const { listing, handover } = await agreedHandover();
+    await ok(confirm(seller, handover));
+    await ok(confirm(buyer, handover));
+    await sendReport(buyer, listing.id);
+    const report = await newestReport(listing.id);
+    await refuses(decide(report, "taken down"), "conflict");
+    assert.equal((await listingState(listing.id)).status, "sold");
+    assert.equal(await ok(decide(report, "no action")), "no action");
+    await refuses(decide(randomUUID(), "no action"), "not_found");
+    await refuses(decide(report, "maybe"), "invalid");
+    await refuses(decide(report, "no action", { id: null }), "invalid");
   });
 });
 

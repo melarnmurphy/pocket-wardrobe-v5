@@ -94,6 +94,7 @@ class World:
     reports: list[tuple[UUID, UUID, str]] = field(default_factory=list)
     agreed: dict[UUID, Money] = field(default_factory=dict)
     sold: dict[UUID, Money] = field(default_factory=dict)
+    removed: set[UUID] = field(default_factory=set)
     listed: list[UUID] = field(default_factory=list)
     born: dict[UUID, BirthDate] = field(default_factory=dict)
     confirmations: RecentConfirmations = field(default_factory=RecentConfirmations)
@@ -302,6 +303,7 @@ class MemoryListings:
             agreed_price=self._world.agreed.get(listing_id) if may_know_prices else None,
             sold_for=self._world.sold.get(listing_id) if may_know_prices else None,
             wear_count=listing.visible_wear_count(self._user_id),
+            removed_after_report=is_seller and listing_id in self._world.removed,
         )
 
     async def nearby(self, centre: Suburb, search: NearbySearch) -> NearbyMatches:
@@ -352,7 +354,14 @@ class MemoryListings:
     async def own(self, statuses: Sequence[ListingStatus], limit: int, offset: int) -> Shelf:
         agreed, sold = self._world.agreed, self._world.sold
         mine = [
-            OwnListing(it, PrivateDetails(agreed.get(it.id), sold.get(it.id)))
+            OwnListing(
+                it,
+                PrivateDetails(
+                    agreed.get(it.id),
+                    sold.get(it.id),
+                    removed_after_report=it.id in self._world.removed,
+                ),
+            )
             for it in self._world.listings.values()
             if it.seller_id == self._user_id and (not statuses or it.status in statuses)
         ]

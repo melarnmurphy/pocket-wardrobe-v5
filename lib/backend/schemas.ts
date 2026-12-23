@@ -99,7 +99,9 @@ export const nearbySchema = z.object({
 export const myListingSchema = listingSchema.extend({
   /** Null until a price exists. Only the seller ever sees these two in a list. */
   agreed_price_cents: cents.nullable(),
-  sold_for_cents: cents.nullable()
+  sold_for_cents: cents.nullable(),
+  /** Garderobe took it down, so the piece cannot be listed again. Nothing says who reported it. */
+  removed_after_report: z.boolean().default(false)
 });
 
 export const myListingsSchema = z.object({
@@ -131,6 +133,8 @@ export const listingDetailSchema = z.object({
   seller: publicSellerSchema.nullable(),
   my_thread_id: uuid.nullable(),
   is_mine: z.boolean(),
+  /** Only ever true for the seller. */
+  removed_after_report: z.boolean().default(false),
   /** What an edit form needs, or null for anybody but the seller. */
   editing: z
     .object({

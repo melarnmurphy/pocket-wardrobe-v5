@@ -2,15 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { FieldError, PillButton, Select, SidePanel, TextArea } from "@/components/garderobe";
+import { OTHER, REASONS, composeReason } from "./report-reasons";
 
-const REASONS = [
-  "fake or misleading",
-  "inappropriate content",
-  "unsafe or harassing behaviour",
-  "spam",
-  "something else"
-] as const;
-const OTHER = "something else";
 /** The API stores one reason of up to 500 characters. */
 const MAX_DETAIL = 460;
 
@@ -66,7 +59,7 @@ function ReportForm({
     setErrors({});
     onSending(true);
     try {
-      await onSubmit(words ? (reason === OTHER ? words : `${reason}: ${words}`) : reason);
+      await onSubmit(composeReason(reason, words));
       onDone();
     } catch (error) {
       setErrors({ form: error instanceof Error ? error.message : "We could not send that report. Try again." });

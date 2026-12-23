@@ -264,10 +264,11 @@ class NearbyOut(BaseModel):
 
 
 class OwnListingOut(ListingOut):
-    """The two prices are for the seller only, and only this route returns them in a list."""
+    """The added values are for the seller only, and only this route returns them in a list."""
 
     agreed_price_cents: int | None
     sold_for_cents: int | None
+    removed_after_report: bool
 
 
 class ShelfOut(BaseModel):
@@ -287,6 +288,7 @@ class ShelfOut(BaseModel):
                     ).model_dump(),
                     agreed_price_cents=_cents(item.details.agreed_price),
                     sold_for_cents=_cents(item.details.sold_for),
+                    removed_after_report=item.details.removed_after_report,
                 )
                 for item in page.shelf.listings
             ],
@@ -336,6 +338,8 @@ class ListingDetailOut(BaseModel):
     seller: SellerOut | None
     my_thread_id: UUID | None
     is_mine: bool
+    removed_after_report: bool
+    """Always false for anybody but the seller, who is not told who reported it."""
     editing: ListingEditingOut | None
 
     @classmethod
@@ -352,6 +356,7 @@ class ListingDetailOut(BaseModel):
             seller=SellerOut.of(page.seller) if page.seller else None,
             my_thread_id=viewed.my_thread_id,
             is_mine=viewed.is_mine,
+            removed_after_report=page.removed_after_report,
             editing=editing if viewed.is_mine else None,
         )
 

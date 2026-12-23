@@ -104,14 +104,21 @@ const NEARBY = {
   total: 60,
   next_offset: 49
 };
-const DETAIL = { listing: LISTING, seller: null, my_thread_id: null, is_mine: false, editing: null };
+const DETAIL = {
+  listing: LISTING,
+  seller: null,
+  my_thread_id: null,
+  is_mine: false,
+  removed_after_report: false,
+  editing: null
+};
 const MY_DETAIL = {
   ...DETAIL,
   is_mine: true,
   editing: { photos: [{ uri: `${OTHER}/a.jpg`, url: null }], show_wear_count: false }
 };
 const MINE = {
-  listings: [{ ...LISTING, agreed_price_cents: 5000, sold_for_cents: null }],
+  listings: [{ ...LISTING, agreed_price_cents: 5000, sold_for_cents: null, removed_after_report: false }],
   total: 3,
   next_offset: 1
 };

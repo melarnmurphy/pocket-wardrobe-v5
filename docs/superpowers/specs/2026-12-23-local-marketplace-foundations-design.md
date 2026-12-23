@@ -120,6 +120,27 @@ Rules the migration also enforces:
 Age is not checked in the database. The Python API checks it, which Melarn decided on
 23 December 2026.
 
+## Reports
+
+Migration `20261223093000_listing_report_decisions.sql` lets an administrator decide the reports about a
+listing at `/admin/reports`. Reports are stored about listings only.
+
+| Contract | Behaviour |
+|---|---|
+| table `listing_report_decisions` | `listing_id`, `outcome` (`taken down`, `no action`), `decided_by`, `decided_at`; no API role may read it |
+| `listing_reports.decision_id` | null while the report is open; API roles can neither read nor write it |
+| `list_listing_reports(p_closed, p_limit, p_offset)` | service role only; one `jsonb` object: `total` and `cases`, with one case for each listing, or for each decision when closed |
+| `decide_listing_report(p_report_id, p_outcome, p_decided_by)` | service role only; returns the outcome that stands, so a repeat changes nothing; `conflict` for a sold listing |
+
+- **The check.** Next.js checks the list of administrators before it calls either function, because Python
+  holds no service-role key.
+- **A removal keeps the status `withdrawn`.** The decision is what marks it, so no status is new. It ends
+  chats and handovers as a withdrawal does. It also covers any newer listing of the same garment.
+- **No return.** A new listing for that garment is refused with `forbidden` and the detail
+  `removed_after_report`. A garment added again from new photos counts as a different one.
+- **The seller** gets `removed_after_report` from `list_my_listings` and `get_listing_private_details`.
+  Buyers always get false, and nobody learns who sent a report.
+
 ## HTTP contract
 
 All paths start with `/v1`, use JSON in snake case, and need `Authorization: Bearer <token>`.
@@ -131,10 +152,10 @@ show. `GET /health` is open.
 | `GET /v1/suburbs?q=` | `[{name, postcode, lat, lng}]` |
 | `GET /v1/listings/nearby?radius_km&sort&category&size&max_price_cents&suburb&limit&offset` | `{listings, suburbs: [{name, lat, lng, count}], centre: {suburb, lat, lng} \| null, radius_km, total, next_offset}`; `limit` is 48 by default and 200 at most; `total` covers every filter; `suburbs` ignores `suburb` and the page; `next_offset` is null at the end; each listing carries its cover photo only |
 | `POST /v1/listings` | body `garment_id, ask_cents, condition, negotiable, description, size, show_wear_count, photo_uris`; returns `{id}` |
-| `GET /v1/listings/mine?status&limit&offset` | `{listings, total, next_offset}`; `status` can repeat; each listing adds `agreed_price_cents` and `sold_for_cents` |
+| `GET /v1/listings/mine?status&limit&offset` | `{listings, total, next_offset}`; `status` can repeat; each listing adds `agreed_price_cents`, `sold_for_cents` and `removed_after_report` |
 | `PATCH /v1/listings/{id}` | any of `ask_cents, negotiable, title, brand, condition, description, size, show_wear_count, photo_uris`; the seller only, while the listing is live; open offers stay open; returns 204 |
 | `PUT /v1/profile/suburb` | body `suburb`; saves it with its centre and returns `{name, postcode, lat, lng}`; an unknown suburb is invalid |
-| `GET /v1/listings/{id}` | listing, `seller`, `my_thread_id`, `is_mine`, and `editing: {photos: [{uri, url}], show_wear_count}` for the seller; `piece_id` is null once the piece is deleted |
+| `GET /v1/listings/{id}` | listing, `seller`, `my_thread_id`, `is_mine`, `removed_after_report`, and `editing: {photos: [{uri, url}], show_wear_count}` for the seller; `piece_id` is null once the piece is deleted |
 | `POST /v1/listings/{id}/withdraw` | |
 | `POST /v1/listings/{id}/report` | body `reason` |
 | `GET /v1/price-guide?garment_id&condition&ask_cents` | see Pricing |
