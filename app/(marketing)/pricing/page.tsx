@@ -31,7 +31,7 @@ export default function PricingPage() {
             <p className={styles.lede}>
               Add unlimited pieces from photos, receipts or cut-outs, and see the real cost per wear
               of everything you own. Plus is A$69 a year for rotation analytics, in-store scan, trend
-              calls and packing, and availability — wear planning, looks and cost per wear stay free.
+              calls and packing, and availability. Wear planning, looks and cost per wear stay free.
             </p>
             <div style={{ paddingTop: 40, borderTop: "1px solid rgba(30,26,23,.14)", marginTop: 40 }}>
               {PLUS_ROWS.map((row) => (
@@ -44,7 +44,7 @@ export default function PricingPage() {
             <p className={styles.fine}>
               Free, always: unlimited pieces and looks however you add them, cost per wear, receipt
               and store connections, the wear calendar, search, and your photos on your own device.
-              Local threads is free on both plans — no commission, and no money moves through
+              Local threads is free on both plans. There is no commission, and no money moves through
               Garderobe.
             </p>
           </div>

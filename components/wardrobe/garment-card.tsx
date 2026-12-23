@@ -27,10 +27,13 @@ export type GarmentCardActions = {
 /** One piece in the wardrobe grid. In select mode a press chooses it instead of opening it. */
 export function GarmentCard({
   garment,
+  priority = false,
   actions,
   selection
 }: {
   garment: GarmentListItem;
+  /** Loads the photo early, for the first row only. */
+  priority?: boolean;
   actions: GarmentCardActions;
   selection: { isSelected: boolean; toggle: () => void } | null;
 }) {
@@ -52,7 +55,7 @@ export function GarmentCard({
         >
           {selection.isSelected ? <Check size={14} strokeWidth={2} /> : null}
         </span>
-        <PieceFace garment={garment} isSelected={selection.isSelected} />
+        <PieceFace garment={garment} priority={priority} isSelected={selection.isSelected} />
       </button>
     );
   }
@@ -67,14 +70,22 @@ export function GarmentCard({
         onFocus={() => setIsNear(true)}
         className="group/piece block rounded-tile"
       >
-        <PieceFace garment={garment} />
+        <PieceFace garment={garment} priority={priority} />
       </Link>
       <CardActions garment={garment} actions={actions} />
     </article>
   );
 }
 
-function PieceFace({ garment, isSelected = false }: { garment: GarmentListItem; isSelected?: boolean }) {
+function PieceFace({
+  garment,
+  priority,
+  isSelected = false
+}: {
+  garment: GarmentListItem;
+  priority: boolean;
+  isSelected?: boolean;
+}) {
   const unavailable = unavailableReason(garment);
   const perWear = costPerWear(garment);
   const wears = `${garment.wear_count} ${garment.wear_count === 1 ? "wear" : "wears"}`;
@@ -86,6 +97,7 @@ function PieceFace({ garment, isSelected = false }: { garment: GarmentListItem; 
         alt=""
         centre={isCentredCategory(garment.category)}
         dimmed={unavailable !== null}
+        priority={priority}
         sizes="(min-width: 1280px) 14vw, (min-width: 768px) 22vw, 46vw"
         className={isSelected ? "outline-2 outline-oxblood" : ""}
       >

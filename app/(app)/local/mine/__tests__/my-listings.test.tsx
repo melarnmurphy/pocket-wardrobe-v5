@@ -7,7 +7,7 @@ import type { MyListing } from "@/lib/backend/schemas";
 
 const replace = vi.hoisted(() => vi.fn());
 const actions = vi.hoisted(() => ({ showMoreMineAction: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }), usePathname: () => "/local/mine" }));
 vi.mock("@/app/local/actions", () => actions);
 
 beforeEach(() => vi.resetAllMocks());
@@ -29,6 +29,12 @@ describe("MyListingsScreen", () => {
     expect(screen.getByRole("link", { name: /piece b.*A\$40 agreed.*held/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /piece c.*sold for A\$38.*sold/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /piece d.*taken down/ })).toBeInTheDocument();
+  });
+
+  it("says plainly when a report took a listing down", () => {
+    const listings = [listing("a", { status: "withdrawn", removed_after_report: true })];
+    render(<MyListingsScreen result={{ listings, total: 1, next_offset: null }} shelf="all" />);
+    expect(screen.getByRole("link", { name: /took this down after a report, so it cannot be listed again/ })).toBeInTheDocument();
   });
 
   it("keeps the page and offers another try when more cannot be loaded", async () => {

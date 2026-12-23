@@ -333,7 +333,7 @@ function PieceStrip({ pieces }: { pieces: { key: string; src: string | null; nam
     <ul className="grid grid-cols-4 gap-s8 md:grid-cols-6 lg:grid-cols-3">
       {pieces.map((piece) => (
         <li key={piece.key} className="min-w-0">
-          <CutoutTile src={piece.src} alt="" />
+          <CutoutTile src={piece.src} alt="" sizes="(min-width: 768px) 120px, 22vw" />
           <span className="block truncate pt-s4 text-meta text-ink-meta">{piece.name}</span>
         </li>
       ))}

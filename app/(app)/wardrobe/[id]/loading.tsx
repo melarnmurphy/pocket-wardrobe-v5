@@ -17,7 +17,7 @@ export default function GarmentLoading() {
           }
           media={
             <>
-              <Block className="aspect-[.78] max-h-[70vh] w-full rounded-tile" />
+              <Block className="aspect-[.78] max-h-[52svh] w-full md:max-h-[70vh] rounded-tile" />
               <div className="flex h-11 items-center">
                 <Block className="h-3 w-32" />
               </div>

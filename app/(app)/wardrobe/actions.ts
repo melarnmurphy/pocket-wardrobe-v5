@@ -59,7 +59,7 @@ import {
   callPipelineService,
   callReceiptOcrService
 } from "@/lib/domain/ingestion/client";
-import { canUseFeatureLabels, getUserEntitlements, hasPaidPlan } from "@/lib/domain/entitlements/service";
+import { canUseFeatureLabels, canUseReceiptOcr } from "@/lib/domain/entitlements/service";
 import {
   extractProductMetadataFromUrl,
   extractSizeFromNotes,
@@ -597,11 +597,9 @@ export async function createReceiptDraftAction(
     const fileText = await readReceiptTextFromFile(file);
     let ocrText: string | null = null;
     if (!fileText && shouldAttemptReceiptOcr(file)) {
-      // The Modal OCR fallback hits paid external infrastructure per call —
-      // only run it for a paying user. A free-tier user still gets the
-      // filename-fallback extraction below, just without OCR.
-      const entitlements = await getUserEntitlements();
-      if (hasPaidPlan(entitlements)) {
+      // Each OCR call costs money, so it depends on the plan. Everybody else still gets the
+      // filename fallback below.
+      if (await canUseReceiptOcr()) {
         ocrText = await callReceiptOcrService({
           serviceUrl: getServerEnv().PIPELINE_SERVICE_URL,
           file

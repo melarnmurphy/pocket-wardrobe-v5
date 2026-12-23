@@ -240,7 +240,7 @@ function PiecePhoto({ garment }: { garment: GarmentDetail }) {
       centre={isCentredCategory(garment.category)}
       priority
       sizes="(min-width: 768px) 55vw, 90vw"
-      className="max-h-[70vh] w-full"
+      className="max-h-[52svh] w-full md:max-h-[70vh]"
     />
   );
 }

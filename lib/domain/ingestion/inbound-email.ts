@@ -1,6 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { parseReceiptDraftCandidates } from "./extractors";
 import { receiptAdapter } from "./adapters";
+import { logger } from "@/lib/observability/logger";
 import type { Json, TablesInsert } from "@/types/database";
 
 type GarmentSourceInsert = TablesInsert<"garment_sources">;
@@ -96,18 +97,25 @@ export async function createForwardedEmailSourceAndDrafts(params: {
       .single();
 
     if (draftError || !draft) {
+      logger.error("forwarded_email_draft_failed", draftError, { sourceId });
       continue;
     }
 
     draftIds.push((draft as { id: string }).id);
   }
 
-  await supabase
+  if (candidates.length > 0 && draftIds.length === 0) {
+    throw new Error("The items in the forwarded email could not be saved.");
+  }
+
+  const { error: statusError } = await supabase
     .from("garment_sources")
     .update({
-      parse_status: draftIds.length > 0 ? "completed" : "requires_review"
+      parse_status:
+        draftIds.length > 0 && draftIds.length === candidates.length ? "completed" : "requires_review"
     } as never)
     .eq("id", sourceId);
+  if (statusError) logger.error("forwarded_email_status_failed", statusError, { sourceId });
 
   if (draftIds.length > 0) {
     const { createNotification } = await import("@/lib/domain/notifications/service");
@@ -118,17 +126,22 @@ export async function createForwardedEmailSourceAndDrafts(params: {
       body: `Found ${draftIds.length} item${draftIds.length === 1 ? "" : "s"} in "${params.subject || "forwarded order email"}".`,
       subjectKind: "batch",
       subjectId: sourceId
+    }).catch((error: unknown) => {
+      // An error here would make the mail provider send the email again and repeat every draft.
+      logger.error("forwarded_email_notification_failed", error, { sourceId });
     });
   }
 
   return { sourceId, draftIds };
 }
 
-/** `u-<uuid>@...` → the target user, decoded with no lookup table needed. */
+/**
+ * Finds the user in `u-<uuid>@...`, with no lookup table needed. Mail providers may send the
+ * address alone or as `Name <address>`.
+ */
 export function parseForwardingRecipient(toAddress: string): string | null {
-  const localPart = toAddress.split("@")[0]?.trim();
-  const match = localPart?.match(
-    /^u-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+  const match = toAddress.match(
+    /(?:^|[\s<,])u-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=@|$)/i
   );
   return match ? match[1] : null;
 }

@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import type { Route } from "next";
 import { useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { globalSearchAction } from "@/app/search-actions";
+import { ModalBase } from "@/components/garderobe";
 import type { SearchResult } from "@/lib/domain/search/service";
 
 const KIND_LABEL: Record<SearchResult["kind"], string> = {
@@ -13,92 +15,117 @@ const KIND_LABEL: Record<SearchResult["kind"], string> = {
   listing: "resale"
 };
 
-/** w3c — ⌘K search across pieces, looks, trends and resale. */
-export function CommandPalette() {
-  const router = useRouter();
+/**
+ * w3c: search across pieces, looks, trends and resale. The shell has one search
+ * button per breakpoint, and only one of them may answer ⌘K.
+ */
+export function CommandPalette({ shortcut = false }: { shortcut?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!shortcut) return;
     function handleKeydown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((current) => !current);
       }
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
     }
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
-  }, []);
-
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 10);
-    } else {
-      setQuery("");
-      setResults([]);
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults([]);
-      return;
-    }
-    const timeout = window.setTimeout(async () => {
-      const found = await globalSearchAction(query);
-      setResults(found);
-    }, 200);
-    return () => window.clearTimeout(timeout);
-  }, [query]);
-
-  if (!open) return null;
+  }, [shortcut]);
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-start justify-center pt-[15vh]">
+    <>
       <button
         type="button"
-        aria-label="dismiss"
-        onClick={() => setOpen(false)}
-        className="absolute inset-0 bg-[rgba(12,10,9,.55)]"
-      />
-      <div className="gw-pop relative w-full max-w-[480px] rounded-[14px] border border-[rgba(30,26,23,.11)] bg-[var(--cream,#fff)] p-2 shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-[rgba(30,26,23,.11)] px-3 py-3">
-          <Search size={15} strokeWidth={1.5} className="text-[var(--stone)]" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="search pieces, looks, trends, resale"
-            className="flex-1 bg-transparent text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--stone)]"
-          />
-        </div>
-        <div className="max-h-[360px] overflow-y-auto py-1">
-          {results.map((result) => (
-            <button
-              key={`${result.kind}-${result.id}`}
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                router.push(result.href as never);
-              }}
-              className="flex w-full items-center justify-between rounded-[8px] px-3 py-2 text-left hover:bg-[rgba(30,26,23,.05)]"
-            >
-              <span className="text-[13px] text-[var(--ink)]">{result.title}</span>
-              <span className="text-[10px] uppercase tracking-[.12em] text-[var(--stone)]">
-                {KIND_LABEL[result.kind]}
-              </span>
-            </button>
-          ))}
-          {query.trim().length >= 2 && results.length === 0 ? (
-            <p className="px-3 py-4 text-center text-[12px] text-[var(--stone)]">no matches</p>
-          ) : null}
-        </div>
+        aria-label="search"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="flex size-8 items-center justify-center rounded-full text-ink hover:bg-fill max-md:size-11"
+      >
+        <Search size={18} strokeWidth={1.5} aria-hidden="true" />
+      </button>
+      {open ? <SearchDialog onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function SearchDialog({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  /** The results and the words they answer, so that a slow answer never sits under newer words. */
+  const [found, setFound] = useState<{ query: string; results: SearchResult[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const words = query.trim();
+
+  useEffect(() => {
+    setFailed(false);
+    if (words.length < 2) return;
+    let current = true;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const results = await globalSearchAction(words);
+        if (current) setFound({ query: words, results });
+      } catch {
+        if (current) setFailed(true);
+      }
+    }, 200);
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+    };
+  }, [words]);
+
+  const results = words.length >= 2 && found ? found.results : [];
+
+  return (
+    <ModalBase open onClose={onClose} label="search" placement="top" initialFocusRef={inputRef} className="max-w-[480px]">
+      <div className="sticky top-0 flex items-center gap-s8 border-b border-line-section bg-cream pl-s14 md:pr-s14">
+        <Search size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ink-meta" />
+        <input
+          ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          aria-label="search pieces, looks, trends and resale"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="pieces, looks, trends, resale"
+          className="h-14 min-w-0 flex-1 bg-transparent text-base text-ink outline-none md:text-item [&::-webkit-search-cancel-button]:hidden"
+        />
+        <button
+          type="button"
+          aria-label="close"
+          onClick={onClose}
+          className="flex size-11 shrink-0 items-center justify-center text-ink-meta hover:text-ink md:hidden"
+        >
+          <X size={18} strokeWidth={1.5} aria-hidden="true" />
+        </button>
       </div>
-    </div>
+      <div className="px-s14">
+        {results.map((result) => (
+          <button
+            key={`${result.kind}-${result.id}`}
+            type="button"
+            onClick={() => {
+              onClose();
+              router.push(result.href as Route);
+            }}
+            className="flex min-h-11 w-full items-center justify-between gap-s14 border-b border-line py-s8 text-left last:border-b-0 hover:text-oxblood"
+          >
+            <span className="min-w-0 truncate text-body">{result.title}</span>
+            <span className="shrink-0 text-meta text-ink-meta">{KIND_LABEL[result.kind]}</span>
+          </button>
+        ))}
+        <p role="status" className="text-body text-slate not-empty:py-s14">
+          {failed
+            ? "The search did not finish. Check your connection and try again."
+            : found?.query === words && words.length >= 2 && !results.length
+              ? "Nothing matches."
+              : null}
+        </p>
+      </div>
+    </ModalBase>
   );
 }

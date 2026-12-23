@@ -1,8 +1,8 @@
 "use client";
 
 import { FileText } from "lucide-react";
-import Image from "next/image";
 import { useState } from "react";
+import { StoredImage } from "@/components/garderobe";
 import type { PendingDraft } from "@/lib/domain/ingestion/service";
 import { cropToFrame, type Size } from "@/lib/domain/wardrobe/draft-review";
 
@@ -18,12 +18,14 @@ export function DraftPhoto({ draft }: { draft: PendingDraft }) {
   return (
     <div style={FRAME} className="relative shrink-0 overflow-hidden rounded-tile bg-paper">
       {src && draft.preview_kind === "image" ? (
-        <Image
+        <StoredImage
           src={src}
           alt=""
           width={photo?.width ?? FRAME.width}
           height={photo?.height ?? FRAME.height}
-          unoptimized
+          sizes={`${Math.ceil(crop?.width ?? FRAME.height)}px`}
+          // The box is measured in the original's pixels, so its size has to come from the original.
+          unoptimized={Boolean(draft.payload.bbox && !(width && height))}
           onLoad={({ currentTarget }) =>
             setLoadedSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
           }

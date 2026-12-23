@@ -19,6 +19,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient as createClient } from "@/lib/supabase/service";
 import { getServerEnv } from "@/lib/env";
+import { isAuthorisedCronRequest } from "@/lib/security/cron-auth";
 import {
   SCANNERS,
   SCANNER_BY_ARCHETYPE,
@@ -32,15 +33,6 @@ import { runTrendDiscoveryScan } from "@/lib/domain/trends/discovery";
 export const dynamic = "force-dynamic";
 // Search calls + extraction queue writes can exceed the default 10s.
 export const maxDuration = 60;
-
-function isAuthorized(request: NextRequest, cronSecret: string | undefined): boolean {
-  if (!cronSecret) return false;
-  const bearer = request.headers.get("authorization");
-  if (bearer && bearer === `Bearer ${cronSecret}`) return true;
-  const custom = request.headers.get("x-cron-secret");
-  if (custom && custom === cronSecret) return true;
-  return false;
-}
 
 /**
  * Returns the completed_at of the most recent successful scan for a scanner,
@@ -168,7 +160,7 @@ export async function POST(request: NextRequest) {
   try {
     const env = getServerEnv();
 
-    if (!isAuthorized(request, env.CRON_SECRET)) {
+    if (!isAuthorisedCronRequest(request, env.CRON_SECRET)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

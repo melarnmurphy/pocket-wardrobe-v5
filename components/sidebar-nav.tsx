@@ -1,122 +1,55 @@
 "use client";
 
 import Link from "next/link";
+import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { Suspense, use } from "react";
-import type { SidebarCounts } from "@/lib/domain/sidebar/service";
+import { NavCount, type SidebarCountsPromise } from "@/components/nav-count";
+import {
+  HANDOVERS,
+  isActiveItem,
+  LOOKS,
+  MORE_ITEMS,
+  RESALE,
+  TODAY,
+  WARDROBE,
+  type NavItem
+} from "@/components/nav-items";
 
-const PRIMARY_ITEMS = [
-  { label: "today", href: "/today", countKey: null },
-  { label: "wardrobe", href: "/wardrobe", countKey: "wardrobe" },
-  { label: "looks", href: "/outfits", countKey: "looks" },
-  { label: "calendar", href: "/calendar", countKey: null },
-  { label: "trends", href: "/trends", countKey: null },
-  { label: "wishlist", href: "/wishlist", countKey: "wishlist" },
-  { label: "let go", href: "/wardrobe/let-go", countKey: "letGo" }
-] as const;
+const PRIMARY_ITEMS = [TODAY, WARDROBE, LOOKS, ...MORE_ITEMS];
+const LOCAL_ITEMS = [RESALE, HANDOVERS];
 
-const LOCAL_ITEMS = [
-  { label: "resale", href: "/local/nearby", countKey: null },
-  { label: "handovers", href: "/local/threads", countKey: "handovers" }
-] as const;
-
-function isActive(pathname: string, href: string, label: string) {
-  if (label === "today") return pathname === "/today";
-  if (label === "wardrobe") {
-    if (pathname.startsWith("/wardrobe/let-go")) return false;
-    return pathname === "/wardrobe" || pathname.startsWith("/wardrobe/");
-  }
-  if (label === "looks") {
-    return pathname.startsWith("/outfits") || pathname.startsWith("/lookbook");
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-type CountKey = keyof SidebarCounts;
-
-/** Resolves to null when the counts could not be read, which hides them. */
-export type SidebarCountsPromise = Promise<SidebarCounts | null>;
-
-function Count({ counts, countKey }: { counts: SidebarCountsPromise; countKey: CountKey }) {
-  const count = use(counts)?.[countKey];
-  if (count === undefined) return null;
-  const needsAttention = count > 0 && (countKey === "letGo" || countKey === "handovers");
-
-  return (
-    <span className="text-[11px]" style={{ color: needsAttention ? "var(--oxblood)" : "var(--stone)" }}>
-      {count}
-    </span>
-  );
-}
-
-function Row({
-  label,
-  href,
-  counts,
-  countKey,
-  onNavigate
-}: {
-  label: string;
-  href: string;
-  counts: SidebarCountsPromise;
-  countKey: CountKey | null;
-  onNavigate?: () => void;
-}) {
-  const pathname = usePathname();
-  const active = isActive(pathname, href, label);
+function Row({ item, counts }: { item: NavItem; counts: SidebarCountsPromise }) {
+  const active = isActiveItem(usePathname(), item);
 
   return (
     <Link
-      href={href as never}
-      onClick={onNavigate}
-      className="flex items-center justify-between rounded-[5px] px-3 py-[10px] text-[13.5px]"
-      style={{
-        background: active ? "var(--cream)" : "transparent",
-        color: active ? "var(--ink)" : "var(--slate)",
-        fontWeight: active ? 500 : 400
-      }}
+      href={item.href as Route}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-h-9 items-center justify-between rounded-control px-3 text-body pointer-coarse:min-h-11 ${
+        active ? "bg-cream font-medium text-ink" : "text-slate hover:text-ink"
+      }`}
     >
-      <span>{label}</span>
-      {countKey ? (
-        <Suspense fallback={null}>
-          <Count counts={counts} countKey={countKey} />
-        </Suspense>
-      ) : null}
+      {item.label}
+      <NavCount counts={counts} countKey={item.countKey} />
     </Link>
   );
 }
 
 /** The links render at once, and only the numbers beside them stream in. */
-export function SidebarNav({ counts, onNavigate }: { counts: SidebarCountsPromise; onNavigate?: () => void }) {
+export function SidebarNav({ counts }: { counts: SidebarCountsPromise }) {
   return (
-    <>
+    <nav aria-label="Garderobe">
       <div className="flex flex-col gap-[2px] px-3 pt-7">
         {PRIMARY_ITEMS.map((item) => (
-          <Row
-            key={item.label}
-            label={item.label}
-            href={item.href}
-            counts={counts}
-            countKey={item.countKey}
-            onNavigate={onNavigate}
-          />
+          <Row key={item.href} item={item} counts={counts} />
         ))}
       </div>
-      <div className="mx-3 mt-[22px] flex flex-col gap-[2px] border-t pt-4" style={{ borderColor: "rgba(30,26,23,.11)" }}>
-        <p className="px-3 pb-[10px] text-[8px] font-semibold uppercase tracking-[.18em]" style={{ color: "var(--stone)" }}>
-          local threads
-        </p>
+      <div className="mx-3 mt-s20 flex flex-col gap-[2px] border-t border-line pt-s14">
+        <p className="px-3 pb-s8 text-ink-meta label-caps">local threads</p>
         {LOCAL_ITEMS.map((item) => (
-          <Row
-            key={item.label}
-            label={item.label}
-            href={item.href}
-            counts={counts}
-            countKey={item.countKey}
-            onNavigate={onNavigate}
-          />
+          <Row key={item.href} item={item} counts={counts} />
         ))}
       </div>
-    </>
+    </nav>
   );
 }

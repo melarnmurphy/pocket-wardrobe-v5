@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { TablesInsert } from "@/types/database";
 import { getServerEnv } from "@/lib/env";
 import { chunkIds } from "./query-chunks";
+import { logger } from "@/lib/observability/logger";
 
 type UserTrendMatchInsert = TablesInsert<"user_trend_matches">;
 
@@ -58,6 +59,12 @@ function buildGarmentEmbeddingText(garment: {
 // since it was last computed. Same per-process, resets-on-cold-start convention
 // as suggestionEmbeddingCache in lib/domain/style-rules/semantic-matching.ts.
 const semanticUpgradeCache = new Map<string, Promise<UserTrendMatch[]>>();
+
+/** When matching by meaning may next be tried, for a wardrobe it has just failed for. */
+const semanticRetryAt = new Map<string, number>();
+const SEMANTIC_RETRY_DELAY_MS = 5 * 60 * 1000;
+const EMBEDDING_TIMEOUT_MS = 8_000;
+const SIGNAL_MATCH_CONCURRENCY = 6;
 
 function computeGarmentFingerprint(
   garments: Array<{ id?: string; updated_at?: string | null }>
@@ -245,12 +252,16 @@ async function getCompatibleColourFamilies(
   return compatible;
 }
 
+/**
+ * Resolves to null when matching by meaning is unavailable, because the basic matches are still
+ * worth showing without it.
+ */
 async function getSemanticUpgrades(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   garments: Array<{ id?: string; updated_at?: string | null; title?: string | null; category?: string | null; subcategory?: string | null; material?: string | null; fit?: string | null; primary_colour_family?: string | null }>,
   existingMatches: UserTrendMatch[]
-): Promise<UserTrendMatch[]> {
+): Promise<UserTrendMatch[] | null> {
   // Only upgrade signals currently classified as missing_piece
   const missingPieceSignalIds = new Set(
     existingMatches
@@ -262,16 +273,48 @@ async function getSemanticUpgrades(
 
   const cacheKey = `${userId}:${computeGarmentFingerprint(garments)}:${[...missingPieceSignalIds].sort().join(",")}`;
   const cached = semanticUpgradeCache.get(cacheKey);
-  if (cached) return cached;
+  if (!cached && Date.now() < (semanticRetryAt.get(cacheKey) ?? 0)) return null;
 
-  const pending = computeSemanticUpgrades(supabase, garments, missingPieceSignalIds, existingMatches);
+  const pending =
+    cached ?? computeSemanticUpgrades(supabase, garments, missingPieceSignalIds, existingMatches);
   semanticUpgradeCache.set(cacheKey, pending);
   try {
-    return await pending;
+    const upgrades = await pending;
+    semanticRetryAt.delete(cacheKey);
+    return upgrades;
   } catch (error) {
     semanticUpgradeCache.delete(cacheKey);
-    throw error;
+    semanticRetryAt.set(cacheKey, Date.now() + SEMANTIC_RETRY_DELAY_MS);
+    logger.error("trend_semantic_matching_failed", describeFailure(error), { userId });
+    return null;
   }
+}
+
+/** Leaves out the message, because OpenAI repeats part of the key in it. */
+function describeFailure(error: unknown) {
+  const { name, status, code } = error as { name?: string; status?: number; code?: string | null };
+  return { name, status, code };
+}
+
+type SimilarSignal = { id: string; similarity: number };
+
+async function findSimilarSignals(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  embedding: number[]
+): Promise<SimilarSignal[]> {
+  const { data, error } = await (supabase as unknown as {
+    rpc: (fn: string, args: Record<string, unknown>) => Promise<{
+      data: SimilarSignal[] | null;
+      error: { code?: string } | null;
+    }>;
+  }).rpc("match_trend_signals", {
+    query_embedding: embedding,
+    match_threshold: 0.6,
+    match_count: 10
+  });
+
+  if (error) throw Object.assign(new Error("Trend signals could not be matched."), { code: error.code });
+  return data ?? [];
 }
 
 async function computeSemanticUpgrades(
@@ -281,7 +324,11 @@ async function computeSemanticUpgrades(
   existingMatches: UserTrendMatch[]
 ): Promise<UserTrendMatch[]> {
   const env = getServerEnv();
-  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+  const client = new OpenAI({
+    apiKey: env.OPENAI_API_KEY,
+    timeout: EMBEDDING_TIMEOUT_MS,
+    maxRetries: 0
+  });
 
   // Batch-embed all garments in one call
   const garmentTexts = garments.map(buildGarmentEmbeddingText);
@@ -294,20 +341,11 @@ async function computeSemanticUpgrades(
 
   const upgrades: UserTrendMatch[] = [];
 
-  for (let i = 0; i < garments.length; i++) {
-    const embedding = garmentEmbeddings[i];
-    if (!embedding) continue;
+  for (let i = 0; i < garmentEmbeddings.length; i += SIGNAL_MATCH_CONCURRENCY) {
+    const batch = garmentEmbeddings.slice(i, i + SIGNAL_MATCH_CONCURRENCY);
+    const results = await Promise.all(batch.map((embedding) => findSimilarSignals(supabase, embedding)));
 
-    // Query match_trend_signals RPC
-    const { data: matches } = await (supabase as unknown as { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }> }).rpc("match_trend_signals", {
-      query_embedding: embedding,
-      match_threshold: 0.6,
-      match_count: 10
-    });
-
-    if (!matches) continue;
-
-    for (const match of matches as Array<{ id: string; trend_type: string; label: string; normalized_attributes_json: Record<string, unknown>; season: string | null; year: number | null; region: string | null; source_count: number; authority_score: number; confidence_score: number; last_seen_at: string; similarity: number }>) {
+    for (const match of results.flat()) {
       if (!missingPieceSignalIds.has(match.id)) continue;
 
       const sim = match.similarity;
@@ -363,19 +401,21 @@ export async function getUserTrendMatches(
     .limit(1)
     .maybeSingle();
 
-  const isStale =
-    !latestMatch ||
-    Date.now() - new Date((latestMatch as { created_at: string }).created_at).getTime() > STALENESS_MS;
+  const computedAt = (latestMatch as { created_at: string } | null)?.created_at;
 
-  if (!isStale) {
-    const { data: cached, error } = await supabase
-      .from("user_trend_matches")
-      .select("id,user_id,trend_signal_id,match_type,score,reasoning_json,created_at")
-      .eq("user_id", userId)
-      .order("score", { ascending: false });
+  if (computedAt && Date.now() - new Date(computedAt).getTime() <= STALENESS_MS) {
+    const [{ data: cached, error }, { data: added }] = await Promise.all([
+      supabase
+        .from("user_trend_matches")
+        .select("id,user_id,trend_signal_id,match_type,score,reasoning_json,created_at")
+        .eq("user_id", userId)
+        .order("score", { ascending: false }),
+      // A piece added since then may be the one that a trend was missing.
+      supabase.from("garments").select("id").eq("user_id", userId).gt("created_at", computedAt).limit(1)
+    ]);
 
     if (error) throw new Error(error.message);
-    return z.array(userTrendMatchSchema).parse(cached ?? []);
+    if (!added?.length) return z.array(userTrendMatchSchema).parse(cached ?? []);
   }
 
   const [signals, garments, compatibleColourFamilies, profile] = await Promise.all([
@@ -394,6 +434,10 @@ export async function getUserTrendMatches(
   const matchesWithUser = matches.map((m) => ({ ...m, user_id: userId }));
 
   const semanticUpgrades = await getSemanticUpgrades(supabase, userId, garments, matchesWithUser);
+  if (!semanticUpgrades) {
+    // Saving these would count as a fresh result and stop the next visit from trying again.
+    return z.array(userTrendMatchSchema).parse(matchesWithUser);
+  }
   const finalMatches = mergeMatches(matchesWithUser, semanticUpgrades);
 
   await upsertUserTrendMatches(userId, finalMatches, ctx);
@@ -409,12 +453,15 @@ export async function upsertUserTrendMatches(
   if (matches.length === 0) return;
   const supabase = ctx ? ctx.supabase : await createClient();
 
+  const computedAt = new Date().toISOString();
   const inserts: UserTrendMatchInsert[] = matches.map((m) => ({
     user_id: userId,
     trend_signal_id: m.trend_signal_id,
     match_type: m.match_type,
     score: m.score,
-    reasoning_json: m.reasoning_json as never
+    reasoning_json: m.reasoning_json as never,
+    // The age of the newest row decides when the matches are worked out again.
+    created_at: computedAt
   }));
 
   const { error } = await supabase

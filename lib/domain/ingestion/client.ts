@@ -1,22 +1,49 @@
+import { readResponseBytesWithLimit } from "@/lib/security/safe-remote-url";
 import { pipelineAnalyzeResponseSchema, type PipelineAnalyzeResponse } from "./index";
+import { MAX_UPLOAD_BYTES } from "./limits.shared";
+
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 10_000;
+/** The service may run for 60 seconds, and it often has to start up first. */
+const SERVICE_TIMEOUT_MS = 90_000;
+/** The scraper gives a page 30 seconds to load. */
+const SCRAPER_TIMEOUT_MS = 45_000;
+
+async function withTimeout<T>(
+  what: string,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    return await run(signal);
+  } catch (error) {
+    if (signal.aborted) throw new Error(`${what} timed out.`, { cause: error });
+    throw error;
+  }
+}
 
 export interface CallPipelineServiceParams {
   serviceUrl: string;
   imageUrl: string;
   threshold?: number;
+  timeoutMs?: number;
 }
 
 export async function callPipelineService(
   params: CallPipelineServiceParams
 ): Promise<PipelineAnalyzeResponse> {
-  const { serviceUrl, imageUrl, threshold = 0.5 } = params;
+  const { serviceUrl, imageUrl, threshold = 0.5, timeoutMs = SERVICE_TIMEOUT_MS } = params;
 
   // Download the image from the signed Supabase URL
-  const imageResponse = await fetch(imageUrl);
-  if (!imageResponse.ok) {
-    throw new Error(`Failed to fetch image: ${imageResponse.status}`);
-  }
-  const imageBlob = await imageResponse.blob();
+  const imageBlob = await withTimeout("The photo download", IMAGE_DOWNLOAD_TIMEOUT_MS, async (signal) => {
+    const response = await fetch(imageUrl, { signal });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch image: ${response.status}`);
+    }
+    const { bytes, truncated } = await readResponseBytesWithLimit(response, MAX_UPLOAD_BYTES);
+    if (truncated) throw new Error("That photo is too large to analyse.");
+    return new Blob([bytes], { type: response.headers.get("content-type") ?? "" });
+  });
 
   // Re-upload as multipart to the fashion pipeline /analyse endpoint.
   const formData = new FormData();
@@ -25,16 +52,14 @@ export async function callPipelineService(
   const url = new URL("/analyse", serviceUrl);
   url.searchParams.set("threshold", String(threshold));
 
-  const response = await fetch(url, { method: "POST", body: formData });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Pipeline service error: ${response.status}${text ? ` — ${text}` : ""}`);
-  }
+  const raw = await withTimeout("The photo service", timeoutMs, async (signal) => {
+    const response = await fetch(url, { method: "POST", body: formData, signal });
+    if (!response.ok) throw await serviceError("Pipeline service", response);
+    return await response.json() as Record<string, unknown>;
+  });
 
   // The pipeline returns { filename, garment_count, garments: [...] }.
   // Extract garments and validate against our schema
-  const raw = await response.json() as Record<string, unknown>;
   return pipelineAnalyzeResponseSchema.parse({ garments: raw["garments"] ?? [] });
 }
 
@@ -49,17 +74,15 @@ export async function callReceiptOcrService(
   const formData = new FormData();
   formData.append("file", params.file, params.file.name || "receipt");
 
-  const response = await fetch(new URL("/receipt-ocr", params.serviceUrl), {
-    method: "POST",
-    body: formData
+  const rawText = await withTimeout("The receipt reader", SERVICE_TIMEOUT_MS, async (signal) => {
+    const response = await fetch(new URL("/receipt-ocr", params.serviceUrl), {
+      method: "POST",
+      body: formData,
+      signal
+    });
+    if (!response.ok) throw await serviceError("Receipt OCR service", response);
+    return response.text();
   });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Receipt OCR service error: ${response.status}${text ? ` — ${text}` : ""}`);
-  }
-
-  const rawText = await response.text();
   const parsed = tryParseJson(rawText);
 
   if (parsed && typeof parsed === "object") {
@@ -83,16 +106,24 @@ export async function callScraperService(params: {
   serviceUrl: string;
   url: string;
 }): Promise<string | null> {
-  const response = await fetch(new URL("/scrape", params.serviceUrl), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: params.url }),
+  return withTimeout("The page reader", SCRAPER_TIMEOUT_MS, async (signal) => {
+    const response = await fetch(new URL("/scrape", params.serviceUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: params.url }),
+      signal
+    });
+
+    if (!response.ok) return null;
+
+    const body = await response.json() as { html?: unknown };
+    return typeof body.html === "string" ? body.html : null;
   });
+}
 
-  if (!response.ok) return null;
-
-  const body = await response.json() as { html?: unknown };
-  return typeof body.html === "string" ? body.html : null;
+async function serviceError(service: string, response: Response) {
+  const text = await response.text().catch(() => "");
+  return new Error(`${service} error: ${response.status}${text ? `: ${text}` : ""}`);
 }
 
 function tryParseJson(value: string): Record<string, unknown> | null {

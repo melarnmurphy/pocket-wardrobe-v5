@@ -7,13 +7,15 @@ import { getAccountProfile } from "@/lib/domain/account/service";
 import { getUserEntitlements } from "@/lib/domain/entitlements/service";
 import { getSidebarCounts } from "@/lib/domain/sidebar/service";
 import { GarderobeMark } from "@/components/garderobe-mark";
-import { SidebarNav, type SidebarCountsPromise } from "@/components/sidebar-nav";
+import { SidebarNav } from "@/components/sidebar-nav";
+import type { SidebarCountsPromise } from "@/components/nav-count";
 import { AtelierMenu } from "@/components/atelier-menu";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { NotificationsProvider } from "@/components/notifications-provider";
 import { CommandPalette } from "@/components/command-palette";
-import { MobileNavToggle } from "@/components/mobile-nav-toggle";
-import { deriveInitials } from "@/lib/ui/initials";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
+import type { ShellAccount } from "@/components/account-links";
+import { PillLink } from "@/components/garderobe";
 
 /**
  * w3a and every other desktop screen in Garderobe Web.dc.html share a
@@ -25,97 +27,79 @@ export async function AtelierShell({ children }: { children: React.ReactNode }) 
 
   if (!user) {
     return (
-      <div className="flex min-h-screen flex-col" style={{ background: "var(--cream)" }}>
-        <div
-          className="flex items-center justify-between border-b px-6 py-4 md:px-[60px]"
-          style={{ borderColor: "rgba(30,26,23,.11)" }}
-        >
-          <div className="flex items-center gap-8">
-            <Link href="/" className="flex items-center gap-2.5" aria-label="Garderobe">
-              <GarderobeMark />
-              <span className="text-[16px] text-[var(--ink)]">garderobe</span>
-            </Link>
-            <nav className="hidden items-center gap-6 text-[13px] sm:flex">
-              <Link href="/how-it-works" style={{ color: "var(--slate)" }}>
+      <div className="flex min-h-dvh flex-col bg-cream">
+        <header className="flex items-center justify-between gap-s14 border-b border-line px-s20 py-s8 md:px-s46">
+          <div className="flex items-center gap-s32">
+            <Wordmark href="/" />
+            <nav aria-label="Garderobe" className="hidden items-center gap-s20 text-body md:flex">
+              <Link href="/how-it-works" className="text-slate hover:text-ink">
                 how it works
               </Link>
-              <Link href="/nearby" style={{ color: "var(--slate)" }}>
+              <Link href="/nearby" className="text-slate hover:text-ink">
                 resale
               </Link>
-              <Link href="/pricing" style={{ color: "var(--slate)" }}>
+              <Link href="/pricing" className="text-slate hover:text-ink">
                 pricing
               </Link>
             </nav>
           </div>
-          <div className="flex items-center gap-4">
-            <Link href="/sign-in?next=%2Fwardrobe" className="text-[13px] font-medium text-[var(--ink)]">
+          <div className="flex items-center gap-s14">
+            <Link href="/sign-in?next=%2Fwardrobe" className="flex min-h-11 items-center text-body font-medium text-ink">
               sign in
             </Link>
-            <Link
-              href={{ pathname: "/sign-up", query: { next: "/onboarding" } }}
-              className="rounded-[100px] px-5 py-[10px] text-[9px] font-semibold uppercase tracking-[.18em] text-[var(--cream)]"
-              style={{ background: "var(--oxblood)" }}
-            >
-              start your wardrobe
-            </Link>
+            <PillLink href="/sign-up?next=%2Fonboarding" size="compact" fullWidth={false} className="max-md:px-s14!">
+              start<span className="max-md:hidden">your wardrobe</span>
+            </PillLink>
           </div>
-        </div>
+        </header>
         <div className="flex-1">{children}</div>
       </div>
     );
   }
 
-  const initials = deriveInitials(null, user.email ?? "");
-  // Started once and shared by the desktop sidebar and the mobile drawer.
+  // Started once and shared by the sidebar and the phone's tab bar.
   const counts = getSidebarCounts().catch(() => null);
+  const account = loadAccount(user);
 
   return (
     <NotificationsProvider>
-      <div className="flex min-h-screen flex-col md:flex-row" style={{ background: "var(--cream)" }}>
-        <aside
-          className="hidden w-[232px] flex-none border-r md:sticky md:top-0 md:z-30 md:flex md:h-screen md:max-h-screen md:self-start"
-          style={{ borderColor: "rgba(30,26,23,.14)" }}
-        >
-          <SignedInSidebar user={user} counts={counts} />
+      <div className="flex min-h-dvh flex-col bg-cream md:flex-row">
+        <aside className="hidden w-[232px] flex-none border-r border-line-section md:sticky md:top-0 md:z-30 md:flex md:h-dvh md:self-start">
+          <SignedInSidebar counts={counts} account={account} />
         </aside>
 
-        <div
-          className="flex items-center justify-between border-b px-4 py-3 md:hidden"
-          style={{ borderColor: "rgba(30,26,23,.14)", background: "var(--paper-warm)" }}
-        >
-          <MobileNavToggle>
-            <SignedInSidebar user={user} counts={counts} />
-          </MobileNavToggle>
-          <Link href="/wardrobe" className="flex items-center gap-2" aria-label="Garderobe">
-            <GarderobeMark size={16} />
-            <span className="text-[14px] text-[var(--ink)]">garderobe</span>
-          </Link>
-          <div className="flex items-center gap-1">
+        <header className="flex h-14 items-center justify-between border-b border-line-section bg-paper-warm pl-s20 pr-s8 md:hidden">
+          <Wordmark href="/wardrobe" />
+          <div className="flex items-center">
             <CommandPalette />
             <NotificationsBell />
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ink)] text-[10px] text-[var(--cream)]">
-              {initials}
-            </div>
           </div>
-        </div>
+        </header>
 
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="min-w-0 flex-1 max-md:pb-(--dock)">{children}</div>
+        <MobileTabBar counts={counts} account={account} />
       </div>
     </NotificationsProvider>
   );
 }
 
-function SignedInSidebar({ user, counts }: { user: User; counts: SidebarCountsPromise }) {
+function Wordmark({ href }: { href: "/" | "/wardrobe" }) {
   return (
-    <div className="flex h-full min-h-0 w-full flex-col py-6" style={{ background: "var(--paper-warm)" }}>
-      <div className="flex items-center justify-between px-[22px]">
-        <Link href="/wardrobe" className="flex items-center gap-2.5" aria-label="Garderobe">
-          <GarderobeMark />
-          <span className="text-[16px] text-[var(--ink)]">garderobe</span>
-        </Link>
+    <Link href={href} className="flex min-h-11 items-center gap-2.5" aria-label="Garderobe">
+      <GarderobeMark />
+      <span className="text-base text-ink">garderobe</span>
+    </Link>
+  );
+}
+
+function SignedInSidebar({ counts, account }: { counts: SidebarCountsPromise; account: Promise<ShellAccount> }) {
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col bg-paper-warm py-s20">
+      <div className="flex items-center justify-between pl-s20 pr-s8">
+        <Wordmark href="/wardrobe" />
         <div className="flex items-center gap-1">
-          <CommandPalette />
-          <NotificationsBell align="left" />
+          <CommandPalette shortcut />
+          <NotificationsBell />
         </div>
       </div>
 
@@ -123,48 +107,44 @@ function SignedInSidebar({ user, counts }: { user: User; counts: SidebarCountsPr
         <SidebarNav counts={counts} />
       </div>
 
-      <div className="shrink-0 px-[22px] pb-[18px]">
-        <Link
-          href={"/wardrobe?create=1" as never}
-          className="flex h-11 items-center justify-center rounded-[100px] bg-[var(--oxblood)] text-[9px] font-semibold uppercase tracking-[.2em] text-[var(--cream)]"
-        >
+      <div className="shrink-0 px-s20 pb-s20">
+        <PillLink href="/wardrobe?create=1" size="compact">
           add pieces
-        </Link>
+        </PillLink>
       </div>
 
-      <div className="flex h-7 shrink-0 items-center gap-2.5 px-[22px]">
-        <div
-          className="h-7 w-7 shrink-0 rounded-full"
-          style={{ background: "repeating-linear-gradient(135deg,#ded6c8 0 5px,#d0c7b6 5px 10px)" }}
-        />
+      <div className="flex h-8 shrink-0 items-center gap-2.5 px-s20">
         <Suspense fallback={null}>
-          <AccountDetails user={user} />
+          <AccountDetails account={account} />
         </Suspense>
       </div>
     </div>
   );
 }
 
-async function AccountDetails({ user }: { user: User }) {
+async function loadAccount(user: User): Promise<ShellAccount> {
   const [isAdmin, profile, entitlements] = await Promise.all([
     isCurrentUserAdmin().catch(() => false),
     getAccountProfile().catch(() => null),
     getUserEntitlements().catch(() => null)
   ]);
-  const localName = profile?.display_name?.trim().toLowerCase() || user.email || "";
+  return {
+    email: user.email ?? "",
+    displayName: profile?.display_name ?? null,
+    planTier: entitlements?.plan_tier ?? "free",
+    isAdmin
+  };
+}
+
+async function AccountDetails({ account }: { account: Promise<ShellAccount> }) {
+  const person = await account;
 
   return (
     <>
-      <span className="flex-1 truncate text-[12px]" style={{ color: "var(--slate)" }}>
-        {localName}
+      <span className="flex-1 truncate text-meta text-slate">
+        {person.displayName?.trim().toLowerCase() || person.email}
       </span>
-      <AtelierMenu
-        email={user.email ?? ""}
-        displayName={profile?.display_name ?? null}
-        planTier={entitlements?.plan_tier ?? "free"}
-        isAdmin={isAdmin}
-        triggerVariant="ellipsis"
-      />
+      <AtelierMenu account={person} />
     </>
   );
 }

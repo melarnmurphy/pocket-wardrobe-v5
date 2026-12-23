@@ -1,5 +1,7 @@
 import type { ProductMetadata, ReceiptDraftCandidate } from "./extractors";
 import { PIPELINE_MODEL_ID } from "./index";
+import type { OutfitItemRole } from "@/lib/domain/outfits";
+import { categoryToRole } from "@/lib/domain/outfits/roles";
 
 export type IngestionAdapterKind =
   | "direct_upload"
@@ -39,7 +41,7 @@ export type ReviewDraftAdapterPayload = {
   embedding?: number[] | null;
   fieldConfidence?: Partial<Record<DraftFieldName, number>>;
   fieldProvenance?: Partial<Record<DraftFieldName, string>>;
-  role?: "top" | "bottom" | "dress" | "outerwear" | "shoes" | "accessory" | "bag" | "jewellery" | "other";
+  role?: OutfitItemRole;
 };
 
 export interface IngestionAdapter<TInput, TOutput = ReviewDraftAdapterPayload> {
@@ -47,30 +49,13 @@ export interface IngestionAdapter<TInput, TOutput = ReviewDraftAdapterPayload> {
   buildDraft(input: TInput): TOutput;
 }
 
-export type OutfitItemRole = NonNullable<ReviewDraftAdapterPayload["role"]>;
+/** Digits in groups of three, or a plain run of digits, with optional decimals. */
+const PRICE = /([1-9]\d{0,2}(?:[\s.,'’]\d{3})+(?!\d)|\d+)(?:[.,](\d+))?/;
 
-/** Maps detector vocabulary to the canonical outfit_items role vocabulary. */
-export function inferOutfitItemRole(category: string, tag = ""): OutfitItemRole {
-  const value = `${category} ${tag}`.toLowerCase();
-
-  if (/jewell|earring|necklace|ring|bracelet|watch/.test(value)) return "jewellery";
-  if (/bag|handbag|tote|purse|clutch|crossbody/.test(value)) return "bag";
-  if (/shoe|boot|heel|sandal|loafer|sneaker|flat|pump/.test(value)) return "shoes";
-  if (/coat|jacket|blazer|cardigan|outerwear|trench|vest/.test(value)) return "outerwear";
-  if (/dress|jumpsuit|playsuit|romper/.test(value)) return "dress";
-  if (/skirt|trouser|pant|jean|short|bottom/.test(value)) return "bottom";
-  if (/top|shirt|tee|tank|blouse|sweater|knit|hoodie|jumper|cami|bodysuit/.test(value)) return "top";
-
-  return "other";
-}
-
+/** Reads the first price in the text, in either the "1,299.95" or the "1.299,95" style. */
 export function parseProductPrice(value: string | null | undefined): number | null {
-  if (!value?.trim()) {
-    return null;
-  }
-
-  const parsed = Number(value.replace(/[^0-9.]+/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
+  const [, whole, decimals = "0"] = value?.match(PRICE) ?? [];
+  return whole ? Number(`${whole.replace(/\D/g, "")}.${decimals}`) : null;
 }
 
 export const productUrlAdapter: IngestionAdapter<{
@@ -350,7 +335,7 @@ export const outfitDecompositionAdapter: IngestionAdapter<{
   buildDraft(input) {
     if (input.detected) {
       const c = input.detected.confidence;
-      const role = input.role ?? inferOutfitItemRole(input.detected.category, input.detected.tag);
+      const role = input.role ?? categoryToRole(input.detected.category, null, input.detected.tag);
       return {
         sourceType: "outfit_decomposition",
         title: input.detected.tag,

@@ -9,6 +9,7 @@ export { SidePanel } from "./side-panel";
 export { Dialog } from "./dialog";
 export { PillToast } from "./toast";
 export { CutoutTile } from "./cutout-tile";
+export { StoredImage } from "./stored-image";
 export { Field, FieldError, MoneyField, Select, TextArea } from "./field";
 export { RadioCard, RadioCardGroup, SegmentedChips } from "./choice";
 export { BackLink, PageHeader } from "./page-header";

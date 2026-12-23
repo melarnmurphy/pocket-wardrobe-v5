@@ -55,7 +55,7 @@ export function SplitView({
           {detail}
         </div>
         {composer ? (
-          <div className="sticky bottom-0 border-t border-line-section bg-paper-warm px-s20 pb-[max(14px,env(safe-area-inset-bottom))] pt-s14 md:static md:px-s32">
+          <div className="dock border-t border-line-section bg-paper-warm px-s20 pt-s14 md:static md:px-s32">
             {composer}
           </div>
         ) : null}

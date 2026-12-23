@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient as createClient } from "@/lib/supabase/service";
 import { getServerEnv } from "@/lib/env";
+import { isAuthorisedCronRequest } from "@/lib/security/cron-auth";
 import { createNotification } from "@/lib/domain/notifications/service";
 import { fetchPriceFromUrl } from "@/lib/domain/wishlist/price-check";
 
@@ -26,15 +27,6 @@ export const maxDuration = 60;
 
 const FETCH_CONCURRENCY = 8;
 const MAX_ENTRIES_PER_RUN = 80;
-
-function isAuthorized(request: NextRequest, cronSecret: string | undefined): boolean {
-  if (!cronSecret) return false;
-  const bearer = request.headers.get("authorization");
-  if (bearer && bearer === `Bearer ${cronSecret}`) return true;
-  const custom = request.headers.get("x-cron-secret");
-  if (custom && custom === cronSecret) return true;
-  return false;
-}
 
 type WishlistPriceEntry = {
   id: string;
@@ -89,7 +81,7 @@ async function checkOneEntry(
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const env = getServerEnv();
-  if (!isAuthorized(request, env.CRON_SECRET)) {
+  if (!isAuthorisedCronRequest(request, env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 

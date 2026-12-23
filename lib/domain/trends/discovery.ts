@@ -37,8 +37,7 @@ function authorityScoreFor(scanner: GroundingScanner, url: string): number {
   if (typeof exact === "number") return exact;
 
   for (const [key, score] of Object.entries(scanner.authorityByDomain)) {
-    const keyDomain = key.split("/")[0];
-    if (keyDomain && domain.endsWith(keyDomain)) return score;
+    if (domain.endsWith(`.${key}`)) return score;
   }
 
   return 0.6;
@@ -150,6 +149,8 @@ export async function runTrendDiscoveryScan(
         } satisfies Partial<TrendIngestionJobInsert>) as never);
 
       if (extractJobError) {
+        // The next scan skips stored sources, so a source left without a job is never read.
+        await supabase.from("trend_sources").delete().eq("id", sourceId);
         throw new Error(
           `Failed to queue extraction job: ${extractJobError.message}`
         );

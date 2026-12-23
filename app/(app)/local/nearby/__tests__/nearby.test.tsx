@@ -8,7 +8,8 @@ import type { NearbyResult } from "@/lib/backend/schemas";
 
 const replace = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace })
+  useRouter: () => ({ replace }),
+  usePathname: () => "/local/nearby"
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="map" /> }));
 const showMoreNearbyAction = vi.hoisted(() => vi.fn());

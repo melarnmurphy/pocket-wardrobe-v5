@@ -616,7 +616,7 @@ export async function createGarment(
   };
 }
 
-export async function acceptGarmentDraftTransaction(params: {
+export type AcceptGarmentDraftParams = {
   userId: string;
   draftId: string;
   title: string;
@@ -637,8 +637,23 @@ export async function acceptGarmentDraftTransaction(params: {
   imageWidth?: number | null;
   imageHeight?: number | null;
   draftPayload: Json;
-}): Promise<string> {
-  const supabase = await createClient();
+};
+
+/** The database raises this when another request accepted or dismissed the draft first. */
+const DRAFT_ALREADY_REVIEWED = "draft not found or already reviewed";
+
+export class DraftAlreadyReviewedError extends Error {
+  constructor() {
+    super("This draft was already actioned.");
+    this.name = "DraftAlreadyReviewedError";
+  }
+}
+
+export async function acceptGarmentDraftTransaction(
+  params: AcceptGarmentDraftParams,
+  ctx?: ServiceContext
+): Promise<string> {
+  const supabase = ctx ? ctx.supabase : await createClient();
   const { data, error } = await supabase.rpc("accept_garment_draft" as never, {
     p_user_id: params.userId,
     p_draft_id: params.draftId,
@@ -662,6 +677,7 @@ export async function acceptGarmentDraftTransaction(params: {
     p_draft_payload: params.draftPayload
   } as never);
 
+  if (error?.message.includes(DRAFT_ALREADY_REVIEWED)) throw new DraftAlreadyReviewedError();
   if (error || typeof data !== "string") {
     throw new Error(error?.message ?? "Garment could not be saved.");
   }

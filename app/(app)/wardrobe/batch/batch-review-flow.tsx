@@ -136,7 +136,7 @@ export default function BatchReviewFlow({
       </div>
 
       {processing || !drafts.length ? null : (
-        <div className="sticky bottom-0 -mx-s20 mt-s32 flex flex-col gap-s8 border-t border-line-section bg-paper-warm px-s20 pb-[max(14px,env(safe-area-inset-bottom))] pt-s14 md:mx-0 md:flex-row md:items-center md:justify-end md:bg-cream md:px-0">
+        <div className="dock -mx-s20 mt-s32 flex flex-col gap-s8 border-t border-line-section bg-paper-warm px-s20 pt-s14 md:mx-0 md:flex-row md:items-center md:justify-end md:bg-cream md:px-0">
           {error ? (
             <div className="md:mr-auto">
               <FieldError>{error}</FieldError>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ResaleTabs } from "../resale-tabs";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
@@ -30,7 +31,7 @@ const NOTHING: Record<Shelf, { title: string; description: string }> = {
   live: { title: "nothing is up for sale", description: "A piece you have stopped wearing could suit someone close by." },
   held: { title: "nothing is being held", description: "A piece is held here once you accept an offer or agree on a handover." },
   sold: { title: "nothing sold yet", description: "Each piece you hand over is kept here, with what you sold it for." },
-  "taken down": { title: "nothing taken down", description: "Listings you take down stay here, so that you can list them again." }
+  "taken down": { title: "nothing taken down", description: "Listings that come down stay here, and you can list most of them again." }
 };
 
 const TONE = { sold: "positive", held: "highlight", live: "neutral", "taken down": "neutral", all: "neutral" } as const;
@@ -63,8 +64,9 @@ export function MyListingsScreen({ result, shelf }: { result: MyListings; shelf:
   return (
     <ListPage
       header={
-        <PageHeader
-          back={{ href: "/local/nearby", label: "nearby" }}
+        <>
+          <ResaleTabs />
+          <PageHeader
           title="my listings"
           summary="Open one to edit it, answer a buyer or take it down."
           actions={
@@ -74,7 +76,8 @@ export function MyListingsScreen({ result, shelf }: { result: MyListings; shelf:
               </PillLink>
             ) : undefined
           }
-        />
+          />
+        </>
       }
       filters={
         <FilterBar
@@ -134,9 +137,13 @@ export function MyListingsScreen({ result, shelf }: { result: MyListings; shelf:
                       />
                     }
                     title={listing.title.toLowerCase()}
-                    meta={[describePrice(listing), listing.size ? `size ${listing.size}` : null, listing.suburb.toLowerCase()]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    meta={
+                      listing.removed_after_report
+                        ? "Garderobe took this down after a report, so it cannot be listed again."
+                        : [describePrice(listing), listing.size ? `size ${listing.size}` : null, listing.suburb.toLowerCase()]
+                            .filter(Boolean)
+                            .join(" · ")
+                    }
                     trailing={<Tag tone={TONE[state]}>{state === "all" ? listing.status : state}</Tag>}
                   />
                 </li>

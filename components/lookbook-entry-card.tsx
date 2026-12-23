@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import { CutoutTile } from "@/components/garderobe";
+import { CutoutTile, StoredImage } from "@/components/garderobe";
 import { sourceLabel } from "@/components/lookbook-labels";
 import type { LookbookListItem } from "@/lib/domain/lookbook/service";
 
@@ -32,7 +31,7 @@ export function LookbookPicture({ entry, sizes }: { entry: LookbookListItem; siz
   if (!entry.preview_url) return <CutoutTile src={null} alt="" />;
   return (
     <span className="relative block aspect-[.78] overflow-hidden rounded-tile bg-paper">
-      <Image src={entry.preview_url} alt="" fill unoptimized sizes={sizes} className="object-cover" />
+      <StoredImage src={entry.preview_url} alt="" fill sizes={sizes} className="object-cover" />
     </span>
   );
 }

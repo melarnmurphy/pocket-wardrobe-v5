@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -26,10 +26,7 @@ describe("callPipelineService", () => {
     const { callPipelineService } = await import("@/lib/domain/ingestion/client");
 
     // First fetch: download image from signed URL
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      blob: async () => new Blob(["image-data"], { type: "image/jpeg" }),
-    });
+    mockFetch.mockResolvedValueOnce(new Response("image-data", { headers: { "content-type": "image/jpeg" } }));
 
     // Second fetch: call pipeline /analyse
     mockFetch.mockResolvedValueOnce({
@@ -75,10 +72,7 @@ describe("callPipelineService", () => {
   it("throws if pipeline service returns non-ok", async () => {
     const { callPipelineService } = await import("@/lib/domain/ingestion/client");
 
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      blob: async () => new Blob(["img"]),
-    });
+    mockFetch.mockResolvedValueOnce(new Response("img"));
     mockFetch.mockResolvedValueOnce({
       ok: false,
       status: 503,
@@ -91,6 +85,66 @@ describe("callPipelineService", () => {
         imageUrl: "https://supabase.example.com/image.jpg",
       })
     ).rejects.toThrow("Pipeline service error: 503");
+  });
+});
+
+describe("photo service limits", () => {
+  const params = {
+    serviceUrl: "http://pipeline.example.test",
+    imageUrl: "https://supabase.example.com/image.jpg"
+  };
+
+  /** Never answers, and fails only when its signal aborts. */
+  function hang(_url: unknown, init?: RequestInit) {
+    return new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal;
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("aborted", "TimeoutError")), 5);
+      return controller.signal;
+    });
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says so when the photo download takes too long", async () => {
+    const { callPipelineService } = await import("@/lib/domain/ingestion/client");
+    mockFetch.mockImplementationOnce(hang);
+
+    await expect(callPipelineService(params)).rejects.toThrow("The photo download timed out.");
+  });
+
+  it("says so when the analysis takes too long, using the caller's limit", async () => {
+    const { callPipelineService } = await import("@/lib/domain/ingestion/client");
+    mockFetch.mockResolvedValueOnce(new Response("img")).mockImplementationOnce(hang);
+
+    await expect(callPipelineService({ ...params, timeoutMs: 1234 })).rejects.toThrow(
+      "The photo service timed out."
+    );
+    expect(AbortSignal.timeout).toHaveBeenLastCalledWith(1234);
+  });
+
+  it("says so when the receipt reader takes too long", async () => {
+    const { callReceiptOcrService } = await import("@/lib/domain/ingestion/client");
+    mockFetch.mockImplementationOnce(hang);
+
+    await expect(
+      callReceiptOcrService({ serviceUrl: params.serviceUrl, file: new File(["r"], "receipt.jpg") })
+    ).rejects.toThrow("The receipt reader timed out.");
+  });
+
+  it("does not send on a photo over the upload limit", async () => {
+    const { callPipelineService } = await import("@/lib/domain/ingestion/client");
+    mockFetch.mockResolvedValueOnce(new Response(new Uint8Array(20 * 1024 * 1024 + 1)));
+
+    await expect(callPipelineService(params)).rejects.toThrow(/too large/);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
 

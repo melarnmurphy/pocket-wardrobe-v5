@@ -18,7 +18,7 @@ export function SelectModeBar({ selectedCount, onRequestDelete, onRequestNewColl
     <div
       role="region"
       aria-label="selected pieces"
-      className="sticky bottom-0 z-[60] -mx-s20 flex flex-wrap items-center gap-s8 border-t border-line-section bg-paper-warm px-s20 pb-[max(14px,env(safe-area-inset-bottom))] pt-s14 md:-mx-s46 md:px-s46"
+      className="dock z-[60] -mx-s20 flex flex-wrap items-center gap-s8 border-t border-line-section bg-paper-warm px-s20 pt-s14 md:-mx-s46 md:px-s46"
     >
       <p aria-live="polite" className="w-full text-body text-ink sm:mr-auto sm:w-auto">
         {selectedCount} selected

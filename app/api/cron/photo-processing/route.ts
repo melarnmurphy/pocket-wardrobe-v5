@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerEnv } from "@/lib/env";
+import { isAuthorisedCronRequest } from "@/lib/security/cron-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { callPipelineService } from "@/lib/domain/ingestion/client";
 import { analyzePhotoWithOpenRouter } from "@/lib/domain/ingestion/openrouter-analyser";
@@ -14,6 +15,9 @@ import { logger } from "@/lib/observability/logger";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** Leaves time inside maxDuration to download the photo and record a retry. */
+const PIPELINE_TIMEOUT_MS = 40_000;
 
 type WorkerRpc = {
   rpc(name: string, args?: Record<string, unknown>): Promise<{
@@ -34,15 +38,9 @@ type PhotoJob = {
   };
 };
 
-function isAuthorized(request: NextRequest, secret: string | undefined) {
-  if (!secret) return false;
-  return request.headers.get("authorization") === `Bearer ${secret}` ||
-    request.headers.get("x-cron-secret") === secret;
-}
-
 export async function GET(request: NextRequest) {
   const env = getServerEnv();
-  if (!isAuthorized(request, env.CRON_SECRET)) {
+  if (!isAuthorisedCronRequest(request, env.CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
@@ -108,7 +106,8 @@ export async function GET(request: NextRequest) {
       } else if (!/localhost|127\.0\.0\.1/.test(env.PIPELINE_SERVICE_URL)) {
         const result = await callPipelineService({
           serviceUrl: env.PIPELINE_SERVICE_URL,
-          imageUrl: signedUrlData.signedUrl
+          imageUrl: signedUrlData.signedUrl,
+          timeoutMs: PIPELINE_TIMEOUT_MS
         });
         draftIds = result.garments.length > 0
           ? await createDraftsFromPipelineResult({ sourceId, storagePath, result }, serviceContext)

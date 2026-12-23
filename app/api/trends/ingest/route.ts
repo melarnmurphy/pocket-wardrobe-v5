@@ -1,21 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerEnv } from "@/lib/env";
+import { isAuthorisedCronRequest } from "@/lib/security/cron-auth";
 import { runSourceIngestion } from "@/lib/domain/trends/ingestion";
 import { registeredAdapters } from "@/lib/domain/trends/adapters/vogue";
 
 export const dynamic = "force-dynamic";
 
-function isAuthorized(request: NextRequest): boolean {
-  const { CRON_SECRET } = getServerEnv();
-  if (!CRON_SECRET) return false;
-  const bearer = request.headers.get("authorization");
-  if (bearer === `Bearer ${CRON_SECRET}`) return true;
-  const custom = request.headers.get("x-cron-secret");
-  return custom === CRON_SECRET;
-}
-
 export async function POST(request: NextRequest) {
-  if (!isAuthorized(request)) {
+  if (!isAuthorisedCronRequest(request, getServerEnv().CRON_SECRET)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   try {

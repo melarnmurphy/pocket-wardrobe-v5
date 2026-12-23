@@ -60,7 +60,12 @@ export const getUserEntitlements = cache(async (ctx?: ServiceContext): Promise<U
     return buildDefaultEntitlements(user.id);
   }
 
-  return userEntitlementsSchema.parse(data satisfies UserEntitlementsRow);
+  const entitlements = userEntitlementsSchema.parse(data satisfies UserEntitlementsRow);
+  return {
+    ...entitlements,
+    // Every paid plan reads receipts, but Pro rows saved before December 2026 say otherwise.
+    receipt_ocr_enabled: entitlements.receipt_ocr_enabled || hasPaidPlan(entitlements)
+  };
 });
 
 export function isFeatureEnabled(
@@ -73,6 +78,11 @@ export function isFeatureEnabled(
 export async function getPlanTier(): Promise<PlanTier> {
   const entitlements = await getUserEntitlements();
   return entitlements.plan_tier;
+}
+
+export async function canUseReceiptOcr(): Promise<boolean> {
+  const entitlements = await getUserEntitlements();
+  return isFeatureEnabled(entitlements, entitlementFeatures.receiptOcr);
 }
 
 export async function canUseFeatureLabels(ctx?: ServiceContext): Promise<boolean> {

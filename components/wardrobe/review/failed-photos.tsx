@@ -1,9 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { FieldError, HairlineListRow, PillButton } from "@/components/garderobe";
+import { FieldError, HairlineListRow, PillButton, StoredImage } from "@/components/garderobe";
 
 export type FailedPhoto = {
   id: string;
@@ -56,7 +55,7 @@ function FailedPhotoRow({ batchId, photo, last }: { batchId: string; photo: Fail
       leading={
         <span className="relative block aspect-[.78] overflow-hidden rounded-tile bg-paper">
           {photo.preview_url ? (
-            <Image src={photo.preview_url} alt="" fill unoptimized sizes="52px" className="object-cover" />
+            <StoredImage src={photo.preview_url} alt="" fill sizes="52px" className="object-cover" />
           ) : null}
         </span>
       }

@@ -30,7 +30,7 @@ export function TrendStoryCard({
         <ul className="grid grid-cols-4 gap-s8 pb-s20" aria-label="your pieces for this story">
           {pieces.map((piece) => (
             <li key={piece.id}>
-              <CutoutTile src={piece.preview_url} alt={piece.title} />
+              <CutoutTile src={piece.preview_url} alt={piece.title} sizes="(min-width: 768px) 120px, 22vw" />
             </li>
           ))}
         </ul>

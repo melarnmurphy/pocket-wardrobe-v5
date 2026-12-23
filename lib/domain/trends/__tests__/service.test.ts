@@ -48,6 +48,10 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+const addedSince = (rows: { id: string }[]) => ({
+  select: () => ({ eq: () => ({ gt: () => ({ limit: () => Promise.resolve({ data: rows, error: null }) }) }) })
+});
+
 describe("getUserTrendMatches staleness gate", () => {
   it("returns cached matches when last match is within 24 hours", async () => {
     const cachedMatch = {
@@ -70,6 +74,9 @@ describe("getUserTrendMatches staleness gate", () => {
       select: () => ({ eq: () => ({ order: () => Promise.resolve({ data: [cachedMatch], error: null }) }) })
     });
 
+    // from("garments"): nothing added since
+    mockSupabaseChain.from.mockReturnValueOnce(addedSince([]));
+
     const { getUserTrendMatches } = await import("../service");
     const { listWardrobeGarments } = await import("@/lib/domain/wardrobe/service");
 
@@ -79,6 +86,25 @@ describe("getUserTrendMatches staleness gate", () => {
     expect(listWardrobeGarments).not.toHaveBeenCalled();
     expect(result).toHaveLength(1);
     expect(result[0].match_type).toBe("exact_match");
+  });
+
+  it("runs fresh matching when a piece was added after the last match", async () => {
+    mockSupabaseChain.from
+      .mockReturnValueOnce({
+        select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: () => Promise.resolve({ data: { created_at: FRESH_TIMESTAMP }, error: null }) }) }) }) })
+      })
+      .mockReturnValueOnce({ select: () => ({ eq: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) }) })
+      .mockReturnValueOnce(addedSince([{ id: UUID_M1 }]))
+      .mockReturnValueOnce({ select: () => Promise.resolve({ data: [], error: null }) })
+      .mockReturnValueOnce({ select: () => ({ order: () => Promise.resolve({ data: [], error: null }) }) })
+      .mockReturnValueOnce({ select: () => ({ in: () => Promise.resolve({ data: [], error: null }) }) });
+
+    const { getUserTrendMatches } = await import("../service");
+    const { listWardrobeGarments } = await import("@/lib/domain/wardrobe/service");
+
+    await getUserTrendMatches(UUID_U1);
+
+    expect(listWardrobeGarments).toHaveBeenCalled();
   });
 
   it("runs fresh matching when last match is older than 24 hours", async () => {

@@ -114,7 +114,7 @@ export function deriveFeatureFlagsForPlan(planTier: PlanTier) {
   if (planTier === "pro") {
     return {
       [entitlementFeatures.featureLabels]: false,
-      [entitlementFeatures.receiptOcr]: false,
+      [entitlementFeatures.receiptOcr]: true,
       [entitlementFeatures.productUrlIngestion]: true,
       [entitlementFeatures.outfitDecomposition]: false
     };

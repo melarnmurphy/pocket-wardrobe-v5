@@ -17,6 +17,8 @@ export function Toggle({ checked, onChange, disabled, label }: ToggleProps) {
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={[
+        // The switch is small, so a finger gets a larger area around it.
+        "after:absolute after:-inset-x-1 after:-inset-y-2.5",
         "relative inline-flex h-[25px] w-[42px] shrink-0 items-center rounded-pill",
         "transition-colors duration-150 ease-out disabled:opacity-40",
         checked ? "bg-oxblood" : "bg-line-control"

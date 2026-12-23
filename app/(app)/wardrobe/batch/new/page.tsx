@@ -113,14 +113,15 @@ export default function ChoosePhotosPage() {
           <button
             type="button"
             onClick={openLibrary}
-            className={`flex min-h-[52vh] w-full flex-col items-center justify-center gap-s14 rounded-tile border border-dashed px-s20 text-center text-item ${
+            className={`flex min-h-[38svh] md:min-h-[52vh] w-full flex-col items-center justify-center gap-s14 rounded-tile border border-dashed px-s20 text-center text-item ${
               isDragging
                 ? "border-oxblood bg-blush text-blush-ink"
                 : "border-line-control text-slate hover:border-ink hover:text-ink"
             }`}
           >
             <ImagePlus size={28} strokeWidth={1.25} aria-hidden="true" />
-            drop photos here, or choose them from your library
+            <span className="pointer-coarse:hidden">drop photos here, or choose them from your library</span>
+            <span className="hidden pointer-coarse:inline">choose photos from your library</span>
           </button>
         )}
         <input
@@ -138,7 +139,7 @@ export default function ChoosePhotosPage() {
       </div>
 
       {photos.length ? (
-        <div className="sticky bottom-0 -mx-s20 mt-s32 flex flex-col gap-s14 border-t border-line-section bg-paper-warm px-s20 pb-[max(14px,env(safe-area-inset-bottom))] pt-s14 md:mx-0 md:flex-row md:items-center md:justify-end md:bg-cream md:px-0">
+        <div className="dock -mx-s20 mt-s32 flex flex-col gap-s14 border-t border-line-section bg-paper-warm px-s20 pt-s14 md:mx-0 md:flex-row md:items-center md:justify-end md:bg-cream md:px-0">
           {error ? (
             <div className="md:mr-auto">
               <FieldError>{error}</FieldError>
