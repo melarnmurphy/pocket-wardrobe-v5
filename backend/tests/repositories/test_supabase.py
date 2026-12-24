@@ -284,7 +284,7 @@ async def test_creating_a_listing_asks_only_for_its_id() -> None:
     created = await SupabaseListingRepository(supabase.session).create(new_listing(), SELLER)
     assert created == LISTING
     assert supabase.requests[0].url.params["select"] == "id"
-    assert (supabase.sent["lat"], supabase.sent["title"]) == (-34.9203, "Linen blazer")
+    assert (supabase.sent["lat"], supabase.sent["title"]) == (-34.921, "Linen blazer")
     assert supabase.sent["condition"] == "good"
 
 
@@ -528,8 +528,8 @@ async def test_a_suburb_is_saved_with_its_centre() -> None:
     assert supabase.sent == {
         "user_id": str(SELLER),
         "suburb": "norwood",
-        "suburb_lat": -34.9203,
-        "suburb_lng": 138.6295,
+        "suburb_lat": -34.921,
+        "suburb_lng": 138.632,
     }
 
 
