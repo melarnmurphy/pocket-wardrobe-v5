@@ -74,6 +74,9 @@ const billingEnvSchema = z.object({
   ADMIN_EMAILS: optionalCsvString
 });
 
+/** Its own schema, so that a deployment without an email provider still starts. */
+const emailEnvSchema = z.object({ RESEND_API_KEY: optionalString, EMAIL_FROM: optionalString });
+
 const LOCAL_BACKEND_URL = "http://localhost:8001";
 
 /**
@@ -140,6 +143,15 @@ export function getBillingEnv(): BillingEnv {
     BILLING_SYNC_SECRET: process.env.BILLING_SYNC_SECRET,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS
   });
+}
+
+/** Null until both settings exist, which means that no email is sent. */
+export function getEmailEnv(): { apiKey: string; from: string } | null {
+  const { RESEND_API_KEY, EMAIL_FROM } = emailEnvSchema.parse({
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    EMAIL_FROM: process.env.EMAIL_FROM
+  });
+  return RESEND_API_KEY && EMAIL_FROM ? { apiKey: RESEND_API_KEY, from: EMAIL_FROM } : null;
 }
 
 export function getBackendEnv(): BackendEnv {

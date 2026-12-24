@@ -3,6 +3,7 @@ import { AuthenticationError } from "@/lib/auth";
 import { getUserEntitlements, isBillingLapsed } from "@/lib/domain/entitlements/service";
 import { getAccountProfile } from "@/lib/domain/account/service";
 import { getBillingStatus } from "@/lib/domain/billing/service";
+import { getEmailAlertsSetting } from "@/lib/domain/email-alerts/service";
 import { getMyPublicProfilePreview, getOrCreateProfile } from "@/lib/domain/profile/service";
 import { countWardrobeGarments } from "@/lib/domain/wardrobe/service";
 import { AuthRequiredCard } from "@/components/auth-required-card";
@@ -15,6 +16,7 @@ import { AgeReconfirmSection } from "@/app/account/age-reconfirm-section";
 import { BlockedPeople } from "@/app/account/blocked-people";
 import { IdentityCheck } from "@/app/account/identity-check";
 import { readIdentityCheckAction } from "@/app/account/identity-actions";
+import { EmailAlerts } from "@/app/account/email-alerts";
 import { SignOutRow } from "@/app/account/sign-out-row";
 import { PaymentFailedRow } from "@/app/account/payment-failed-row";
 
@@ -28,13 +30,14 @@ export default async function AccountPage({
   const identityCheck = readIdentityCheckAction();
   const isReturning = (await searchParams).id_check === "returned";
   try {
-    const [profile, entitlements, garderobeProfile, publicPreview, garmentCount] =
+    const [profile, entitlements, garderobeProfile, publicPreview, garmentCount, emailAlerts] =
       await Promise.all([
         getAccountProfile(),
         getUserEntitlements(),
         getOrCreateProfile(),
         getMyPublicProfilePreview(),
-        countWardrobeGarments()
+        countWardrobeGarments(),
+        getEmailAlertsSetting()
       ]);
     const { upgradeUrl, checkoutEnabled } = getBillingStatus();
 
@@ -77,6 +80,7 @@ export default async function AccountPage({
 
           <div className="min-w-0 lg:col-span-5">
             <PublicPreview preview={publicPreview} />
+            {emailAlerts === null ? null : <EmailAlerts enabled={emailAlerts} />}
             <PlanSection entitlements={entitlements} checkoutEnabled={checkoutEnabled} />
             <AccountDataSection garmentCount={garmentCount} />
             {/* This list comes from another service, so a slow answer holds up nothing else. */}

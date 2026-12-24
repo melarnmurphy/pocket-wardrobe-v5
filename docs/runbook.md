@@ -327,6 +327,24 @@ TRAFILATURA_SERVICE_URL=
 CRAWL4AI_SERVICE_URL=
 ```
 
+## Email Alerts
+
+Every message, offer and handover step queues a row in `public.email_alerts`. Supabase Cron calls
+`/api/cron/email-alerts` in each minute that a row is ready, and that route sends through Resend.
+
+- `RESEND_API_KEY` is a Resend key with sending access only.
+- `EMAIL_FROM` is the sender, such as `Garderobe <alerts@example.com>`. Its domain must be verified
+  with Resend.
+
+Nothing is sent until both exist in Vercel production and the site has been redeployed. Alerts that
+wait for more than a day are dropped, so turning email on never sends old ones.
+
+This shows how recent alerts went, without any addresses:
+
+```sql
+select status, count(*), max(created_at) from public.email_alerts group by status;
+```
+
 ## How To Sync This Into The App
 
 Use this checklist after pulling these changes:

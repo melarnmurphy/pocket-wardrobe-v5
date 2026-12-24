@@ -1387,6 +1387,7 @@ export type Database = {
           bottoms_size: string | null
           bottoms_size_system: string
           created_at: string
+          email_alerts: boolean
           height_cm: number | null
           local_name: string | null
           local_safety_brief_seen_at: string | null
@@ -1411,6 +1412,7 @@ export type Database = {
           bottoms_size?: string | null
           bottoms_size_system?: string
           created_at?: string
+          email_alerts?: boolean
           height_cm?: number | null
           local_name?: string | null
           local_safety_brief_seen_at?: string | null
@@ -1435,6 +1437,7 @@ export type Database = {
           bottoms_size?: string | null
           bottoms_size_system?: string
           created_at?: string
+          email_alerts?: boolean
           height_cm?: number | null
           local_name?: string | null
           local_safety_brief_seen_at?: string | null
@@ -2258,6 +2261,18 @@ export type Database = {
       }
       block_user: { Args: { p_user_id: string }; Returns: undefined }
       cancel_handover: { Args: { p_handover_id: string }; Returns: undefined }
+      claim_email_alerts: {
+        Args: { p_limit?: number }
+        Returns: {
+          email: string
+          event: string
+          id: string
+          is_seller: boolean
+          offer_cents: number | null
+          piece_title: string
+          thread_id: string
+        }[]
+      }
       confirm_handover: {
         Args: {
           p_handover_id: string
@@ -2266,6 +2281,7 @@ export type Database = {
         }
         Returns: string
       }
+      finish_email_alert: { Args: { p_id: string; p_outcome: string }; Returns: undefined }
       get_blocked_user_names: {
         Args: { p_user_ids: string[] }
         Returns: {
@@ -2463,6 +2479,7 @@ export type Database = {
         }
         Returns: string
       }
+      turn_off_email_alerts: { Args: { p_alert_id: string }; Returns: boolean }
       unblock_user: { Args: { p_user_id: string }; Returns: undefined }
       withdraw_local_listing: {
         Args: { p_listing_id: string }
