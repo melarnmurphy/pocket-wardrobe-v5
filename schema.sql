@@ -716,6 +716,8 @@ create table if not exists public.profiles (
   radius_km integer not null default 30 check (radius_km >= 5 and radius_km <= 100),
   -- 6a/w4a-c onboarding — lets web and phone resume each other (migration 034)
   onboarding_completed_at timestamptz,
+  -- Emails about conversations (migration 20261223094000).
+  email_alerts boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -908,6 +910,21 @@ create table if not exists public.handovers (
   no_show_reported_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
+);
+
+-- The queue of emails about conversations. A trigger on messages fills it, and
+-- only the service role can read it. See migration 20261223094000.
+create table if not exists public.email_alerts (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null unique references public.messages(id) on delete cascade,
+  thread_id uuid not null references public.threads(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  status text not null default 'pending'
+    check (status in ('pending', 'sending', 'sent', 'skipped', 'failed')),
+  attempts integer not null default 0,
+  due_at timestamptz not null,
+  attempted_at timestamptz,
+  created_at timestamptz not null default now()
 );
 
 create table if not exists public.user_blocks (
@@ -1905,6 +1922,10 @@ insert into public.style_rules (
 --   ('garment-3d-assets', 'garment-3d-assets', false),
 --   ('source-thumbnails', 'source-thumbnails', false)
 -- on conflict (id) do nothing;
+
+-- No policy, so only the service role can use the email queue.
+alter table public.email_alerts enable row level security;
+revoke all on table public.email_alerts from public, anon, authenticated;
 
 alter table public.identity_checks enable row level security;
 

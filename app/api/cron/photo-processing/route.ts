@@ -148,3 +148,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ processed: 1, status: retried === true ? "retrying" : "failed" });
   }
 }
+
+/** The database scheduler sends POST. See private.invoke_cron_http in migration 050. */
+export async function POST(request: NextRequest) {
+  return GET(request);
+}

@@ -275,4 +275,5 @@ and the API has no public route. Services is in beta, so the Dockerfile stays as
 
 ## Left to decide before release
 
-- The source for a full list of South Australian suburbs. The repository holds 20.
+Nothing is left from this list. The full set of South Australian suburbs is now in the repository,
+and `backend/src/garderobe/data/README.md` records its source.

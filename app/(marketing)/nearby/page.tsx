@@ -74,6 +74,17 @@ export default function NearbyMarketingPage() {
           </Link>
         </nav>
       </div>
+      <p className={styles.fine} style={{ padding: "16px 24px" }}>
+        Suburb data from the{" "}
+        <a href="https://data.sa.gov.au/data/dataset/suburb-boundaries" style={{ textDecoration: "underline" }}>
+          Government of South Australia
+        </a>
+        , changed and used under{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" style={{ textDecoration: "underline" }}>
+          CC BY 4.0
+        </a>
+        .
+      </p>
     </main>
   );
 }

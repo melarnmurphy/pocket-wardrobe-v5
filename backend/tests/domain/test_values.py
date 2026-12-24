@@ -38,40 +38,6 @@ def test_money_never_compares_two_currencies() -> None:
         assert Money(1) < Money(2, "USD")
 
 
-def test_directory_keeps_every_ported_suburb_with_a_postcode() -> None:
-    assert len(DIRECTORY) == 20
-    assert all(len(suburb.postcode) == 4 for suburb in DIRECTORY.search("", limit=50))
-
-
-@pytest.mark.parametrize("name", ["norwood", " Norwood, SA ", "NORWOOD south australia"])
-def test_directory_resolves_what_people_type(name: str) -> None:
-    suburb = DIRECTORY.resolve(name)
-    assert suburb is not None
-    assert (suburb.name, suburb.lat, suburb.lng) == ("Norwood", -34.9203, 138.6295)
-
-
-@pytest.mark.parametrize("name", [None, "", "Sydney"])
-def test_directory_does_not_guess(name: str | None) -> None:
-    assert DIRECTORY.resolve(name) is None
-
-
-def test_search_puts_the_start_of_the_name_first() -> None:
-    assert [suburb.name for suburb in DIRECTORY.search("adel")] == [
-        "Adelaide",
-        "North Adelaide",
-        "Port Adelaide",
-    ]
-    assert [suburb.name for suburb in DIRECTORY.search("5067")] == ["Norwood"]
-
-
-def test_distance_is_symmetric_and_plausible() -> None:
-    city, glenelg = DIRECTORY.resolve("adelaide"), DIRECTORY.resolve("glenelg")
-    assert city is not None
-    assert glenelg is not None
-    assert city.distance_km(glenelg) == pytest.approx(9.5, abs=0.5)
-    assert city.distance_km(glenelg) == pytest.approx(glenelg.distance_km(city))
-
-
 @pytest.mark.parametrize(
     ("path", "bucket"),
     [

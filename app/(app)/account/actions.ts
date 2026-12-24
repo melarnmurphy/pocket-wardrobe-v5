@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isBackendError, searchSuburbs, unblockUser } from "@/lib/backend";
 import { updateAccountProfile } from "@/lib/domain/account/service";
+import { setEmailAlerts } from "@/lib/domain/email-alerts/service";
 import { userFacingError } from "@/lib/ui/user-facing-error";
 
 const updateAccountProfileSchema = z.object({
@@ -87,5 +88,17 @@ export async function unblockPersonAction(userId: string): Promise<UnblockResult
   revalidatePath("/account");
   revalidatePath("/local/nearby");
   revalidatePath("/local/threads");
+  return { status: "success" };
+}
+
+export async function setEmailAlertsAction(
+  enabled: boolean
+): Promise<{ status: "success" } | { status: "error"; message: string }> {
+  try {
+    await setEmailAlerts(z.boolean().parse(enabled));
+  } catch (error) {
+    return { status: "error", message: userFacingError(error, "We could not save that. Try again.") };
+  }
+  revalidatePath("/account");
   return { status: "success" };
 }

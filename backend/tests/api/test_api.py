@@ -155,7 +155,7 @@ def test_missing_keys_fall_back_to_supabase(client: TestClient, auth: AuthServer
 def test_suburbs(client: TestClient) -> None:
     response = client.get("/v1/suburbs", params={"q": "norw"}, headers=as_user(BUYER))
     assert response.json() == [
-        {"name": "Norwood", "postcode": "5067", "lat": -34.9203, "lng": 138.6295}
+        {"name": "Norwood", "postcode": "5067", "lat": -34.921, "lng": 138.632}
     ]
 
 
@@ -171,7 +171,7 @@ def test_nearby_never_places_a_single_listing(client: TestClient) -> None:
     }
     assert body["radius_km"] == 30
     assert body["centre"]["suburb"] == "Unley"
-    assert body["suburbs"] == [{"name": "Norwood", "lat": -34.9203, "lng": 138.6295, "count": 1}]
+    assert body["suburbs"] == [{"name": "Norwood", "lat": -34.921, "lng": 138.632, "count": 1}]
     listing = body["listings"][0]
     assert not {"lat", "lng", "display_lat", "display_lng"} & set(listing)
     assert listing["photo_urls"][0].startswith("https://")
@@ -370,7 +370,7 @@ def test_a_seller_lists_their_own_listings(client: TestClient, world: World) -> 
 def test_a_person_sets_their_suburb(client: TestClient) -> None:
     url, person = "/v1/profile/suburb", as_user(OTHER_BUYER)
     saved = client.put(url, headers=person, json={"suburb": "norwood"}).json()
-    assert saved == {"name": "Norwood", "postcode": "5067", "lat": -34.9203, "lng": 138.6295}
+    assert saved == {"name": "Norwood", "postcode": "5067", "lat": -34.921, "lng": 138.632}
     refused = client.put(url, headers=person, json={"suburb": "Sydney"})
     assert "closest suburb" in assert_error(refused, 422, "invalid")
 
